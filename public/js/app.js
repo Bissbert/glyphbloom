@@ -25,17 +25,19 @@ function applyColours() {
 
 // The view holds the chosen density (letters per bouquet) on every screen.
 // Slow devices drop canvas resolution instead, which keeps the same letters.
-let slow = 0, warm = 0;
+let slow = 0, warm = 0, stride = 1, tick = 0;
 function relayout() {
   stage.density = cfg.density;
   stage.holdScale(scaleFor(cfg.density), (s) => paintBouquet(s, scene, 0, true));
 }
 function pace(ms) {
   slow = slow * 0.92 + ms * 0.08;
-  if (++warm > 40 && slow > 26 && stage.maxDpr > 1) {
-    stage.maxDpr = Math.max(1, stage.maxDpr - 0.5);
+  if (++warm > 40 && slow > 26) {
     warm = 0;
-    relayout();
+    if (stage.maxDpr > 1.5) {
+      stage.maxDpr -= 0.5;
+      relayout();
+    } else if (stride < 3 && slow > 15 * stride) stride++; // then fewer frames a second
   }
 }
 
@@ -44,6 +46,7 @@ function restart() {
 }
 
 function frame(now) {
+  if (++tick % stride) return requestAnimationFrame(frame);
   const still = reduced.matches;
   const t = still ? 30 : (now - t0) / 1000;
   const a = performance.now();

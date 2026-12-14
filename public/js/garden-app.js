@@ -28,18 +28,21 @@ function applyColours() {
 // The view holds the letters per world unit the garden asks for at this
 // density, so a shared garden looks the same on every screen. Slow devices
 // drop canvas resolution instead of letters.
-let slow = 0, warm = 0;
+let slow = 0, warm = 0, stride = 1, tick = 0;
 const relayout = () => {
   stage.density = density;
-  const paint = (s) => garden.paint(s, garden.duration ?? 30, { still: true });
+  // a layout pass: keep the eased framing as it is
+  const paint = (s) => { const box = garden.box; garden.paint(s, garden.duration ?? 30, { still: true }); if (box) garden.box = box; };
   stage.holdScale(garden.scaleAt(scaleFor(density), stage.view.aspect), paint);
 };
 function pace(ms) {
   slow = slow * 0.92 + ms * 0.08;
-  if (++warm > 40 && slow > 26 && stage.maxDpr > 1) {
-    stage.maxDpr = Math.max(1, stage.maxDpr - 0.5);
+  if (++warm > 40 && slow > 26) {
     warm = 0;
-    relayout();
+    if (stage.maxDpr > 1.5) {
+      stage.maxDpr -= 0.5;
+      relayout();
+    } else if (stride < 3 && slow > 15 * stride) stride++; // then fewer frames a second
   }
 }
 // while typing the letters keep their size; once typing pauses they settle
@@ -47,6 +50,7 @@ let settle = 0;
 const relayoutSoon = () => { clearTimeout(settle); settle = setTimeout(relayout, 450); };
 
 function frame(now) {
+  if (++tick % stride) return requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   let t = (now - t0) / 1000;
