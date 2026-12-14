@@ -1,6 +1,7 @@
 // Exports an animation as a GIF (frame by frame) or a video (real time).
 import { Stage } from "./stage.js";
 import { GifWriter } from "./gif.js";
+import { LEVELS } from "./engine.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -23,6 +24,28 @@ function match(stage, like, paint, fallback, note) {
   return px;
 }
 
+// A gif holds 256 colours, and there are more flower colours than that times
+// their shades. Sample frames to find the colours the scene uses; if those
+// still need too many, keep fewer shades of each.
+function gifPalette(stage, paint, frames, fps) {
+  const used = new Set();
+  for (const k of [0.15, 0.35, 0.55, 0.75, 1]) {
+    paint(stage, (Math.round((frames - 1) * k)) / fps);
+    for (const c of stage.grid.colour) used.add(c);
+    for (const t of stage.texts || []) used.add(t.colour);
+  }
+  used.delete(0);
+  const rgb = stage.shades.rgb;
+  const roles = [...used].filter((r) => rgb[r]).sort((a, b) => a - b);
+  const room = Math.floor(255 / Math.max(1, roles.length));
+  const levels = Array.from({ length: LEVELS }, (_, l) => l);
+  const keep = room >= LEVELS ? levels : levels.filter((l) => l === LEVELS - 1 || l % Math.ceil(LEVELS / room) === 0);
+  const bg = stage.layout.bg;
+  const pal = [typeof bg === "string" ? [parseInt(bg.slice(1, 3), 16), parseInt(bg.slice(3, 5), 16), parseInt(bg.slice(5, 7), 16)] : bg];
+  for (const r of roles) for (const l of keep) if (pal.length < 256) pal.push(rgb[r][l]);
+  return pal;
+}
+
 // paint(stage, t) draws one frame. colours: {bg, list}.
 // like: the live stage to copy density and style from.
 export async function exportGif({ paint, colours, fontPx, width, height, seconds, fps = 12, like, note, onProgress }) {
@@ -39,14 +62,13 @@ export async function exportGif({ paint, colours, fontPx, width, height, seconds
     stage.setColours(colours);
     match(stage, like, paint, px * k, note);
   }
-  const palette = [stage.layout.bg, ...stage.shades.rgb.slice(1).flat()].map((c) =>
-    typeof c === "string" ? [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)] : c);
-  const gif = new GifWriter(width, height, palette);
   const frames = Math.round(seconds * fps);
+  const gif = new GifWriter(width, height, gifPalette(stage, paint, frames, fps));
   const delay = Math.round(100 / fps);
+  const read = reader(stage.canvas, width, height);
   for (let i = 0; i < frames; i++) {
     paint(stage, i / fps);
-    gif.addFrame(stage.ctx.getImageData(0, 0, width, height).data, i === frames - 1 ? 300 : delay);
+    gif.addFrame(read().data, i === frames - 1 ? 300 : delay);
     onProgress?.((i + 1) / frames);
     if (i % 2 === 1) await tick();
   }
@@ -107,6 +129,20 @@ export const canVideo = () => typeof VideoEncoder !== "undefined" || !!videoType
 // from the pixels that differ from the background, so letters keep the colour
 // they have on screen; the background beside them picks up a faint tint of it.
 // BT.709, limited range, tagged as sRGB so players show it as the canvas.
+// Reading the on-screen canvas back every frame stalls the GPU path after about
+// a hundred frames (seconds per frame), so frames are copied into a canvas kept
+// in main memory and read from there.
+function reader(src, w, h) {
+  const copy = document.createElement("canvas");
+  copy.width = w;
+  copy.height = h;
+  const ctx = copy.getContext("2d", { alpha: false, willReadFrequently: true });
+  return () => {
+    ctx.drawImage(src, 0, 0);
+    return ctx.getImageData(0, 0, w, h);
+  };
+}
+
 class Yuv420 {
   static works() {
     try {
@@ -127,24 +163,38 @@ class Yuv420 {
     }
   }
   constructor(stage, w, h) {
-    this.ctx = stage.ctx;
+    this.read = reader(stage.canvas, w, h);
     this.w = w;
     this.h = h;
     this.buf = new Uint8Array(w * h * 1.5);
     const m = /^#([0-9a-f]{6})$/i.exec(stage.layout.bg || "");
     const n = m ? parseInt(m[1], 16) : 0;
     this.bg = [n >> 16, (n >> 8) & 255, n & 255];
+    this.bg32 = ((255 << 24) | ((n & 255) << 16) | (n & 0xff00) | (n >> 16)) >>> 0;
   }
   frame(at) {
     const { w, h, buf } = this, [br, bgg, bb] = this.bg;
-    const px = this.ctx.getImageData(0, 0, w, h).data;
+    const img = this.read();
+    const px = img.data, px32 = new Uint32Array(px.buffer, px.byteOffset, w * h);
     const cw = w >> 1, uOff = w * h, vOff = uOff + cw * (h >> 1);
+    // most blocks are plain background: their samples are worked out once
+    const bg32 = this.bg32;
+    const by = 0.2126 * br + 0.7152 * bgg + 0.0722 * bb;
+    const bY = (16.5 + by * 0.8588) | 0, bU = 128.5 + (bb - by) * 0.47338, bV = 128.5 + (br - by) * 0.55776;
     // one pass per 2x2 block: four luma samples, one weighted colour sample
     for (let cy = 0; cy < h >> 1; cy++) {
+      const r0 = cy * 2 * w, r1 = r0 + w;
       for (let cx = 0; cx < cw; cx++) {
+        const p0 = r0 + cx * 2, p2 = r1 + cx * 2, o = cy * cw + cx;
+        if (px32[p0] === bg32 && px32[p0 + 1] === bg32 && px32[p2] === bg32 && px32[p2 + 1] === bg32) {
+          buf[p0] = buf[p0 + 1] = buf[p2] = buf[p2 + 1] = bY;
+          buf[uOff + o] = bU;
+          buf[vOff + o] = bV;
+          continue;
+        }
         let sw = 0, su = 0, sv = 0, au = 0, av = 0;
         for (let k = 0; k < 4; k++) {
-          const p = (cy * 2 + (k >> 1)) * w + cx * 2 + (k & 1), j = p * 4;
+          const p = (k < 2 ? p0 : p2) + (k & 1), j = p * 4;
           const r = px[j], g = px[j + 1], b = px[j + 2];
           const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
           buf[p] = (16.5 + y * 0.8588) | 0;
@@ -153,7 +203,6 @@ class Yuv420 {
           sw += wt; su += wt * u; sv += wt * v; au += u; av += v;
         }
         const u = sw > 0 ? su / sw : au * 0.25, v = sw > 0 ? sv / sw : av * 0.25;
-        const o = cy * cw + cx;
         // (b - y) / 1.8556 and (r - y) / 1.5748, scaled to 224 steps
         buf[uOff + o] = 128.5 + u * 0.47338;
         buf[vOff + o] = 128.5 + v * 0.55776;
