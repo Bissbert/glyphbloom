@@ -242,18 +242,20 @@ export function replayGarden(text) {
   return g;
 }
 
-// A garden that fills a tall frame (an Instagram story, 9:16): the letters of
-// the text (spaces left out) are sown in order, then again until the frame is
-// full, in even, staggered rows seen almost flat so they stack up the whole
-// screen. The frame is covered, so the field runs past every edge.
+// A garden that fills a tall frame (an Instagram story, 9:16): the text is
+// sown in order, then again until the frame is full, in even, staggered rows
+// seen almost flat so they stack up the whole screen. The frame is covered, so
+// the field runs past every edge.
 export function storyGarden(text, ratio = 16 / 9, sow = 6) {
-  const letters = Array.from(text.replace(/\s+/g, "")).slice(0, GARDEN_MAX);
-  const seq = letters.length ? letters : Array.from("flowers");
+  // spaces stay as gaps, and one more gap parts each repeat of the text, so
+  // the words of a short sentence print their own pattern across the field
+  const words = Array.from(text.replace(/\s+/g, " ").trim()).slice(0, GARDEN_MAX);
+  const seq = [...(words.length ? words : Array.from("flowers")), " "];
   const g = new Garden();
   g.camera = { pitch: 0.62, persp: 40, cover: true, yaw: 0 }; // the ground stays put
   // a short word grows a few big flowers, a long message many small ones,
-  // and every letter of it fits: 5 across for one letter, 11 for 160
-  const n = Math.min(letters.length || 7, GARDEN_MAX);
+  // and all of it fits: 5 across for one letter, 11 for 160
+  const n = seq.length - 1;
   const cols = 5 + Math.round(6 * Math.sqrt(n / GARDEN_MAX));
   let nRows = 2;
   const lay = (r) => ({ pos: [], rows: new Array(r).fill(cols), nRows: r });
