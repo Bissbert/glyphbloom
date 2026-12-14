@@ -28,11 +28,11 @@ function applyColours() {
 let slow = 0, warm = 0, stride = 1, tick = 0;
 function relayout() {
   stage.density = cfg.density;
-  // a shared bouquet on a phone sets its note larger and further from the top
-  const phone = viewing && stage.canvas.getBoundingClientRect().width < 600;
-  stage.textPx = phone ? 15 : 12;
-  stage.nameScale = phone ? 1.3 : 1;
-  stage.textTop = phone ? 0.06 : 0;
+  // a shared bouquet sets its note larger and further from the top
+  const phone = stage.canvas.getBoundingClientRect().width < 600;
+  stage.textPx = !viewing ? 12 : phone ? 15 : 17;
+  stage.nameScale = viewing ? 1.3 : 1;
+  stage.textTop = !viewing ? 0 : phone ? 0.06 : 0.045;
   stage.holdScale(scaleFor(cfg.density), (s) => paintBouquet(s, scene, 0, true));
 }
 function pace(ms) {
