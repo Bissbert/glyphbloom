@@ -69,6 +69,7 @@ button.primary:hover { filter: brightness(1.08); }
 .ghost:hover { border-color: var(--accent); color: var(--accent); }
 .ghost:disabled { opacity: 0.45; cursor: progress; }
 .share .ghost { width: 100%; margin-top: 8px; }
+.switch { display: block; width: 100%; margin-top: 22px; color: var(--text); }
 .share .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .progress { height: 4px; background: var(--line); border-radius: 4px; margin-top: 10px; overflow: hidden; }
 .progress div { height: 100%; width: 0; background: var(--accent); }
