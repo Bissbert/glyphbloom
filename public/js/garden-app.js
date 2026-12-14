@@ -1,3 +1,4 @@
+import { KIND_NAMES } from "./kinds.js";
 import { Stage, scaleFor } from "./stage.js";
 import { Garden, WRAP_TALL, WRAP_WIDE, replayGarden, storyGarden, cleanGarden, encodeGarden, gardenFromHash, GARDEN_MAX } from "./garden.js";
 import { PALETTES, colours } from "./palettes.js";
@@ -176,12 +177,12 @@ function setupBuilder() {
     if (!need()) return;
     // at most nine heads, in the garden's proportions
     const n = garden.tally();
-    const heads = n.lily + n.tulip + n.daisy;
-    const k = heads > 9 ? 9 / heads : 1;
-    const gift = {
-      lily: Math.round(n.lily * k), tulip: Math.round(n.tulip * k), daisy: Math.round(n.daisy * k),
-      gyp: Math.min(8, Math.max(3, n.gyp)), msg: text(), palette, style, density,
-    };
+    // the garden's mix, scaled to a bouquet of at most 12 stems
+    const stems = KIND_NAMES.filter((k) => k !== "gyp");
+    const heads = stems.reduce((m, k) => m + n[k], 0);
+    const k = heads > 12 ? 12 / heads : 1;
+    const gift = { gyp: Math.min(8, Math.max(3, n.gyp)), msg: text(), palette, style, density };
+    for (const s of stems) gift[s] = n[s] ? Math.max(1, Math.round(n[s] * k)) : 0;
     try { sessionStorage.setItem("garden-gather", JSON.stringify(gift)); } catch { /* private mode */ }
     location.href = "/";
   });

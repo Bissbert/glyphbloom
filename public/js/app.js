@@ -1,7 +1,8 @@
 import { Stage, scaleFor } from "./stage.js";
 import { buildBouquet, paintBouquet } from "./bouquet.js";
 import { DEFAULTS, sanitise, encode, fromHash } from "./config.js";
-import { PALETTES, PAPERS, colours } from "./palettes.js";
+import { PALETTES, PAPERS, colours, mainColour } from "./palettes.js";
+import { KINDS, GROUPS, MAX_STEMS } from "./kinds.js";
 import { STYLES } from "./style.js";
 import { exportGif, exportVideo, canVideo, saveOrShare } from "./export.js";
 
@@ -18,7 +19,7 @@ let scene = buildBouquet(cfg);
 let t0 = performance.now();
 
 function applyColours() {
-  stage.setColours(colours(cfg.palette, cfg.paper));
+  stage.setColours(colours(cfg.palette, cfg.paper, cfg.tints));
   document.querySelector('meta[name="theme-color"]').content = PALETTES[cfg.palette].bg;
   document.body.style.background = PALETTES[cfg.palette].bg;
 }
@@ -96,20 +97,77 @@ function setupBuilder() {
     });
   }
 
-  document.querySelectorAll(".stepper").forEach((s) => {
-    const key = s.dataset.key;
-    const out = s.querySelector("output");
-    out.value = cfg[key];
-    s.addEventListener("click", (e) => {
-      const d = Number(e.target.dataset?.d);
-      if (!d) return;
-      cfg = sanitise({ ...cfg, [key]: cfg[key] + d });
-      document.querySelectorAll(".stepper").forEach((x) => (x.querySelector("output").value = cfg[x.dataset.key]));
-      scene = buildBouquet(cfg);
-      restart();
-      sync();
-    });
-  });
+  // flower editor: a count and a colour for every kind, grouped
+  const isStem = (k) => KINDS[k].place === "head" || KINDS[k].place === "spike";
+  const stems = () => Object.keys(KINDS).filter(isStem).reduce((n, k) => n + cfg[k], 0);
+  const rows = {};
+  const refresh = () => {
+    const mono = cfg.palette === "phosphor";
+    for (const [k, r] of Object.entries(rows)) {
+      r.out.value = cfg[k];
+      r.colour.value = mainColour(k, cfg.palette, cfg.tints);
+      r.colour.disabled = mono;
+      r.reset.hidden = !cfg.tints[k] || mono;
+      r.row.classList.toggle("on", cfg[k] > 0);
+    }
+    for (const d of $("kinds").querySelectorAll("details")) {
+      const n = [...d.querySelectorAll(".kind")].reduce((m, r) => m + cfg[r.dataset.key], 0);
+      d.querySelector("summary small").textContent = n ? String(n) : "";
+    }
+    const n = stems();
+    $("stems").textContent = `${n} of ${MAX_STEMS} stems` + (mono ? " · phosphor is one colour" : "");
+  };
+  const setTint = (k, hex) => {
+    const tints = { ...cfg.tints };
+    if (hex) tints[k] = hex;
+    else delete tints[k];
+    cfg = sanitise({ ...cfg, tints });
+    scene.cfg = cfg;
+    applyColours();
+    refresh();
+    sync();
+  };
+  for (const group of GROUPS) {
+    const d = document.createElement("details");
+    d.className = "group";
+    const sum = document.createElement("summary");
+    sum.append(group, document.createElement("small"));
+    d.append(sum);
+    for (const [k, o] of Object.entries(KINDS)) {
+      if (o.group !== group) continue;
+      const row = document.createElement("div");
+      row.className = "kind";
+      row.dataset.key = k;
+      row.innerHTML = `<label class="swatch" title="colour of the ${o.label}"><input type="color" aria-label="colour of the ${o.label}"></label>`
+        + `<span class="name">${o.label}</span>`
+        + `<button type="button" class="reset" aria-label="default colour for ${o.label}" title="default colour">↺</button>`
+        + `<button type="button" data-d="-1" aria-label="fewer ${o.label}">−</button><output>0</output>`
+        + `<button type="button" data-d="1" aria-label="more ${o.label}">+</button>`;
+      const colour = row.querySelector("input");
+      const reset = row.querySelector(".reset");
+      rows[k] = { row, colour, reset, out: row.querySelector("output") };
+      colour.addEventListener("input", () => setTint(k, colour.value));
+      reset.addEventListener("click", () => setTint(k, null));
+      for (const b of row.querySelectorAll("[data-d]")) {
+        b.addEventListener("click", () => {
+          const step = Number(b.dataset.d);
+          if (step > 0 && isStem(k) && stems() >= MAX_STEMS) {
+            status(`a bouquet holds up to ${MAX_STEMS} stems`);
+            return;
+          }
+          cfg = sanitise({ ...cfg, [k]: cfg[k] + step });
+          scene = buildBouquet(cfg);
+          restart();
+          refresh();
+          sync();
+        });
+      }
+      d.append(row);
+    }
+    d.open = group === "classics" || [...d.querySelectorAll(".kind")].some((r) => cfg[r.dataset.key] > 0);
+    $("kinds").append(d);
+  }
+  refresh();
 
   $("shuffle").addEventListener("click", () => {
     cfg = sanitise({ ...cfg, seed: 1 + Math.floor(Math.random() * 99999) });
@@ -137,6 +195,7 @@ function setupBuilder() {
         el.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-checked", String(c === b)));
         scene = buildBouquet(cfg);
         applyColours();
+        refresh();
         sync();
       });
       el.append(b);
@@ -195,7 +254,7 @@ function setupBuilder() {
     cached = buildBouquet(cfg);
     try {
       const blob = await exportGif({
-        like: stage, note: PHONE_NOTE, paint: (s, t) => paintBouquet(s, cached, t), colours: colours(cfg.palette, cfg.paper),
+        like: stage, note: PHONE_NOTE, paint: (s, t) => paintBouquet(s, cached, t), colours: colours(cfg.palette, cfg.paper, cfg.tints),
         fontPx: 8, width: 480, height: 600, seconds: 9, fps: 12, onProgress: progress,
       });
       await saveOrShare(blob, `${fileBase()}.gif`);
@@ -213,7 +272,7 @@ function setupBuilder() {
     cached = buildBouquet(cfg);
     try {
       const blob = await exportVideo({
-        like: stage, note: PHONE_NOTE, paint: (s, t) => paintBouquet(s, cached, t), colours: colours(cfg.palette, cfg.paper),
+        like: stage, note: PHONE_NOTE, paint: (s, t) => paintBouquet(s, cached, t), colours: colours(cfg.palette, cfg.paper, cfg.tints),
         fontPx: 15, width: 1080, height: 1350, seconds: 10, onProgress: progress,
       });
       const ext = blob.type.includes("mp4") ? "mp4" : "webm";
@@ -232,7 +291,7 @@ function setupBuilder() {
       sessionStorage.removeItem("garden-gather");
       cfg = sanitise({ ...cfg, ...g });
       for (const id of ["to", "msg", "from"]) $(id).value = cfg[id];
-      document.querySelectorAll(".stepper").forEach((x) => (x.querySelector("output").value = cfg[x.dataset.key]));
+      refresh();
       scene = buildBouquet(cfg);
       applyColours();
       restart();

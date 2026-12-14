@@ -41,12 +41,8 @@
 
   <section>
     <h2>flowers</h2>
-    <div class="steppers">
-      <div class="stepper" data-key="lily"><span>lilies</span><button type="button" data-d="-1" aria-label="fewer lilies">−</button><output>0</output><button type="button" data-d="1" aria-label="more lilies">+</button></div>
-      <div class="stepper" data-key="tulip"><span>tulips</span><button type="button" data-d="-1" aria-label="fewer tulips">−</button><output>0</output><button type="button" data-d="1" aria-label="more tulips">+</button></div>
-      <div class="stepper" data-key="daisy"><span>daisies</span><button type="button" data-d="-1" aria-label="fewer daisies">−</button><output>0</output><button type="button" data-d="1" aria-label="more daisies">+</button></div>
-      <div class="stepper" data-key="gyp"><span>baby's breath</span><button type="button" data-d="-1" aria-label="less baby's breath">−</button><output>0</output><button type="button" data-d="1" aria-label="more baby's breath">+</button></div>
-    </div>
+    <p class="count" id="stems" aria-live="polite"></p>
+    <div id="kinds" class="kinds"></div>
     <button type="button" id="shuffle" class="ghost">rearrange</button>
   </section>
 

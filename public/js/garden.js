@@ -4,7 +4,9 @@
 import { STYLES } from "./style.js";
 import { splat, hash3, smooth, clamp01, CHARSETS } from "./engine.js";
 import { C } from "./palettes.js";
-import { frame, HEADS, bezier, worldLine, leaf } from "./flowers.js";
+import { frame, bezier, worldLine, leaf } from "./flowers.js";
+import { KINDS, KIND_NAMES } from "./kinds.js";
+import { HEADS } from "./heads.js";
 import { pack, unpack, str, pick } from "./config.js";
 import { PALETTES } from "./palettes.js";
 
@@ -21,11 +23,15 @@ const glyphOf = (ch) => {
   const c = ch.codePointAt(0);
   return c > 0x20 && c <= 0xffff ? c : 42; // astral characters become *
 };
+// Each letter always grows the same kind; punctuation grows baby's breath.
+const LETTER_KINDS = KIND_NAMES.filter((k) => KINDS[k].place === "head" || KINDS[k].place === "spike");
 function kindOf(ch) {
   if (PUNCT.test(ch)) return "gyp";
   const h = hash3(ch.codePointAt(0), 3, 9);
-  return h < 0.45 ? "lily" : h < 0.75 ? "tulip" : "daisy";
+  return LETTER_KINDS[Math.min(LETTER_KINDS.length - 1, Math.floor(h * LETTER_KINDS.length))];
 }
+// Head size in the garden: spikes stand a little taller, fillers spread wider.
+const GARDEN_SIZE = { gyp: 0.55, sunflower: 0.33, lavender: 0.4, snapdragon: 0.4 };
 
 // Grid positions (col,row) for each code point; null for spaces and newlines.
 function layoutText(cps, ROW = WRAP_WIDE) {
@@ -212,14 +218,14 @@ export class Garden {
     }
     // the head nods forward as it wilts
     const ax = [pl.lean * 0.3 + sway * 2, Math.cos(droop * 1.9), 0.55 + Math.sin(droop * 1.9)];
-    const size = (pl.kind === "gyp" ? 0.55 : 0.3) * (0.4 + 0.6 * gr) * (1 - 0.3 * droop);
+    const size = (GARDEN_SIZE[pl.kind] || 0.3) * (0.4 + 0.6 * gr) * (1 - 0.3 * droop);
     frame(top[0], top[1], top[2], ax[0], ax[1], ax[2], pl.roll, size);
     HEADS[pl.kind](g, v, pl, bloom, wilt, pl.glyph);
   }
 
   // Counts for turning the garden into a bouquet.
   tally() {
-    const n = { lily: 0, tulip: 0, daisy: 0, gyp: 0 };
+    const n = Object.fromEntries(KIND_NAMES.map((k) => [k, 0]));
     for (const pl of this.plants) if (pl) n[pl.kind]++;
     return n;
   }

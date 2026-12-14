@@ -2,13 +2,16 @@
 import { tiltOf } from "./style.js";
 import { splat, rng, smooth, clamp01, lerp, hash3, CHARSETS } from "./engine.js";
 import { wrap } from "./config.js";
-import { HEADS, frame, worldLine, leaf, bezier } from "./flowers.js";
+import { frame, worldLine, leaf, bezier } from "./flowers.js";
+import { HEADS } from "./heads.js";
 import { C } from "./palettes.js";
+import { KINDS, KIND_NAMES } from "./kinds.js";
 
 const PI = Math.PI;
 const TIE = [0, -0.55, 0];
 const WRAP = { y0: -0.78, y1: 0.08, r0: 0.07, r1: 0.6 };
-const SIZE = { lily: 0.6, tulip: 0.58, daisy: 0.62, gyp: 0.9 };
+const SIZE = Object.fromEntries(KIND_NAMES.map((k) => [k, KINDS[k].size]));
+const ofPlace = (cfg, place) => KIND_NAMES.filter((k) => KINDS[k].place === place && cfg[k] > 0);
 // Dome radius grows with the number of heads so a few flowers sit close together.
 const DOME = (n) => 0.5 + Math.min(0.28, n * 0.025);
 // Lean the dome toward the viewer, like a one-sided florist's bouquet.
@@ -18,9 +21,9 @@ const tilt = ([x, y, z]) => [x, y * CL - z * SL, y * SL + z * CL];
 export function buildBouquet(cfg) {
   const r = rng(cfg.seed * 2654435761);
   const kinds = [];
-  for (let i = 0; i < cfg.lily; i++) kinds.push("lily");
-  for (let i = 0; i < cfg.tulip; i++) kinds.push("tulip");
-  for (let i = 0; i < cfg.daisy; i++) kinds.push("daisy");
+  // the first three keep their old order, so old links draw the same bouquet
+  const heads = ["lily", "tulip", "daisy", ...ofPlace(cfg, "head").filter((k) => !["lily", "tulip", "daisy"].includes(k))];
+  for (const k of heads) for (let i = 0; i < (cfg[k] || 0); i++) kinds.push(k);
   // shuffle so kinds mix through the dome
   for (let i = kinds.length - 1; i > 0; i--) {
     const j = (r() * (i + 1)) | 0;
@@ -46,15 +49,19 @@ export function buildBouquet(cfg) {
       order: i, leafSide: r() * 2 * PI, hasLeaf: kind !== "daisy" && r() < 0.7,
     });
   });
-  // baby's breath fills gaps around the rim
-  for (let i = 0; i < cfg.gyp; i++) {
-    const az = az0 + (i + 0.5) * ((2 * PI) / Math.max(1, cfg.gyp)) + (r() - 0.5) * 0.5;
+  // baby's breath and blossom sprigs fill gaps around the rim, mixed evenly
+  const rim = [];
+  for (const k of ofPlace(cfg, "rim")) for (let i = 0; i < cfg[k]; i++) rim.push({ k, at: (i + 0.5) / cfg[k] });
+  rim.sort((a, b) => a.at - b.at || (a.k < b.k ? -1 : 1));
+  for (let i = 0; i < rim.length; i++) {
+    const kind = rim[i].k;
+    const az = az0 + (i + 0.5) * ((2 * PI) / Math.max(1, rim.length)) + (r() - 0.5) * 0.5;
     const th = (N <= 1 ? 0.6 : spread * 0.95) + (r() - 0.5) * 0.25;
     const dir = tilt([Math.sin(th) * Math.cos(az), Math.cos(th), Math.sin(th) * Math.sin(az)]);
     const R = DOME(N) - 0.06 + r() * 0.1;
     flowers.push({
-      id: 100 + i, kind: "gyp", head: [dir[0] * R, -0.22 + dir[1] * R, dir[2] * R],
-      axis: [dir[0], dir[1] + 0.6, dir[2] + 0.4], roll: r() * 2 * PI, size: SIZE.gyp,
+      id: 100 + i, kind, head: [dir[0] * R, -0.22 + dir[1] * R, dir[2] * R],
+      axis: [dir[0], dir[1] + 0.6, dir[2] + 0.4], roll: r() * 2 * PI, size: SIZE[kind],
       order: N * 0.5 + i * 0.3, hasLeaf: false,
     });
   }
@@ -67,6 +74,41 @@ export function buildBouquet(cfg) {
   }
   const petals = [];
   for (let i = 0; i < 6; i++) petals.push({ f: (r() * N) | 0, seed: r(), period: 5 + r() * 4, delay: r() * 5 });
+  // spikes rise from inside the dome and stand above the heads
+  const spikes = [];
+  for (const k of ofPlace(cfg, "spike")) for (let i = 0; i < cfg[k]; i++) spikes.push(k);
+  for (let i = spikes.length - 1; i > 0; i--) {
+    const j = (r() * (i + 1)) | 0;
+    [spikes[i], spikes[j]] = [spikes[j], spikes[i]];
+  }
+  const NS = spikes.length;
+  spikes.forEach((kind, i) => {
+    const th = (NS === 1 ? 0.25 : 0.12 + (Math.max(0.35, spread) * 0.85) * Math.sqrt((i + 0.5) / NS)) + (r() - 0.5) * 0.1;
+    const az = az0 + 0.9 + i * golden * 1.7 + (r() - 0.5) * 0.4;
+    const dir = tilt([Math.sin(th) * Math.cos(az), Math.cos(th), Math.sin(th) * Math.sin(az)]);
+    const R = DOME(N) * 0.72;
+    flowers.push({
+      id: 200 + i, kind, head: [dir[0] * R, -0.22 + dir[1] * R, dir[2] * R],
+      axis: [dir[0] * 0.55, 1, dir[2] * 0.55 + 0.12], roll: r() * 2 * PI,
+      size: SIZE[kind] * (0.9 + r() * 0.2) * (1 + Math.min(0.3, N * 0.02)),
+      order: 1 + i * 0.6, leafSide: r() * 2 * PI, hasLeaf: r() < 0.5,
+    });
+  });
+  // foliage sprigs reach out over the paper's edge at the sides and back,
+  // where they frame the heads instead of covering them
+  const greens = [];
+  for (const k of ofPlace(cfg, "green")) for (let i = 0; i < cfg[k]; i++) greens.push({ k, at: (i + 0.5) / cfg[k] });
+  greens.sort((a, b) => a.at - b.at || (a.k < b.k ? -1 : 1));
+  greens.forEach(({ k: kind }, i) => {
+    const az = PI / 2 + 1.1 + (2 * PI - 2.2) * ((i + 0.5) / greens.length) + (r() - 0.5) * 0.3;
+    const dx = Math.cos(az), dz = Math.sin(az);
+    const rad = 0.32 + r() * 0.1;
+    flowers.push({
+      id: 300 + i, kind, head: [dx * rad, -0.02 + r() * 0.1, dz * rad],
+      axis: [dx, 0.35 + r() * 0.45, dz], roll: r() * 2 * PI,
+      size: SIZE[kind] * (0.85 + r() * 0.25), order: 0.4 + i * 0.25, hasLeaf: false,
+    });
+  });
   return { cfg, flowers, leaves, petals, N, spread };
 }
 
@@ -154,7 +196,7 @@ function drawFallingPetals(g, v, sc, t) {
   if (t < T_FULL) return;
   for (const p of sc.petals) {
     const f = sc.flowers[p.f];
-    if (!f || f.kind === "gyp") continue;
+    if (!f || KINDS[f.kind].place !== "head") continue;
     const ph = (t - T_FULL - p.delay) / p.period;
     if (ph < 0) continue;
     const u = ph - Math.floor(ph);
@@ -164,7 +206,7 @@ function drawFallingPetals(g, v, sc, t) {
     if (y < -1.3) continue;
     const x = sx + Math.sin(u * 7 + p.seed * 6) * 0.15 + u * 0.3;
     const z = sz + Math.cos(u * 5 + p.seed * 6) * 0.1;
-    const col = f.kind === "lily" ? C.petal : f.kind === "tulip" ? C.tulip : C.daisy;
+    const col = f.kind === "lily" ? C.petal : C[f.kind];
     const tilt = Math.sin(u * 11 + p.seed * 9);
     for (let i = -1; i <= 1; i++) splat(g, v, x + i * 0.025, y + i * 0.01 * tilt, z, tilt, 1, 0.5, col, col, 0);
   }

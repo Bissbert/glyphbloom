@@ -3,6 +3,7 @@
 import { PALETTES, PAPERS } from "./palettes.js";
 import { CHARSETS } from "./engine.js";
 import { STYLES } from "./style.js";
+import { KINDS, OLD_KINDS, LINK_KINDS, MAX_STEMS } from "./kinds.js";
 
 export const LIMITS = { to: 40, from: 40, msg: 180 };
 
@@ -10,7 +11,10 @@ export const DEFAULTS = {
   v: 1, lily: 5, tulip: 0, daisy: 0, gyp: 5,
   palette: "dusk", paper: "kraft", glyphs: "classic", style: "upright", density: 11,
   spin: false, to: "", msg: "", from: "", seed: 7,
+  ...Object.fromEntries(LINK_KINDS.map((k) => [k, 0])),
+  tints: {},
 };
+const HEX = /^#?([0-9a-f]{6})$/i;
 
 const int = (x, lo, hi, d) => {
   const n = Number(x);
@@ -32,10 +36,7 @@ export function sanitise(o) {
   if (!o || typeof o !== "object") return { ...d };
   const c = {
     v: 1,
-    lily: int(o.lily, 0, 9, d.lily),
-    tulip: int(o.tulip, 0, 9, d.tulip),
-    daisy: int(o.daisy, 0, 9, d.daisy),
-    gyp: int(o.gyp, 0, 8, d.gyp),
+    ...Object.fromEntries(Object.keys(KINDS).map((k) => [k, int(o[k], 0, KINDS[k].max, d[k])])),
     palette: pick(o.palette, PALETTES, d.palette),
     paper: pick(o.paper, PAPERS, d.paper),
     glyphs: pick(o.glyphs, GLYPH_MODES, d.glyphs),
@@ -46,12 +47,40 @@ export function sanitise(o) {
     msg: str(o.msg, LIMITS.msg, true),
     from: str(o.from, LIMITS.from),
     seed: int(o.seed, 1, 99999, d.seed),
+    tints: {},
   };
-  if (c.lily + c.tulip + c.daisy === 0) c.lily = 1;
+  // colours from the flower editor: known kinds, six hex digits each
+  if (o.tints && typeof o.tints === "object") {
+    for (const k of Object.keys(KINDS)) {
+      const m = Object.hasOwn(o.tints, k) && typeof o.tints[k] === "string" && HEX.exec(o.tints[k]);
+      if (m) c.tints[k] = "#" + m[1].toLowerCase();
+    }
+  }
+  // heads and spikes: at least one, at most MAX_STEMS (dropping from the end)
+  const stems = Object.keys(KINDS).filter((k) => KINDS[k].place === "head" || KINDS[k].place === "spike");
+  let total = stems.reduce((n, k) => n + c[k], 0);
+  for (let i = stems.length - 1; total > MAX_STEMS && i >= 0; i--) {
+    const cut = Math.min(c[stems[i]], total - MAX_STEMS);
+    c[stems[i]] -= cut;
+    total -= cut;
+  }
+  if (total === 0) c.lily = 1;
   return c;
 }
 
-const KEYS = ["lily", "tulip", "daisy", "gyp", "palette", "paper", "glyphs", "density", "spin", "to", "msg", "from", "seed", "style"]; // add new keys at the end
+// add new keys at the end. "n": counts of LINK_KINDS in order; "t": colours
+// from the flower editor as [kind index in TINT_ORDER, "rrggbb"] pairs.
+const KEYS = ["lily", "tulip", "daisy", "gyp", "palette", "paper", "glyphs", "density", "spin", "to", "msg", "from", "seed", "style", "n", "t"];
+const TINT_ORDER = [...OLD_KINDS, ...LINK_KINDS];
+const out = {
+  n: (cfg) => {
+    const a = LINK_KINDS.map((k) => cfg[k] || 0);
+    while (a.length && !a[a.length - 1]) a.pop();
+    return a;
+  },
+  t: (cfg) => Object.entries(cfg.tints || {}).map(([k, h]) => [TINT_ORDER.indexOf(k), h.slice(1)]).filter((p) => p[0] >= 0),
+  spin: (cfg) => (cfg.spin ? 1 : 0),
+};
 
 // JSON array <-> base64url. unpack returns null for anything malformed.
 export function pack(arr) {
@@ -74,7 +103,10 @@ export function unpack(s, maxLen = 2000) {
 }
 
 export function encode(cfg) {
-  return pack([1, ...KEYS.map((k) => (k === "spin" ? (cfg.spin ? 1 : 0) : cfg[k]))]);
+  const arr = [1, ...KEYS.map((k) => (out[k] ? out[k](cfg) : cfg[k]))];
+  // links without the newer flowers stay as short as they were
+  while (arr.length > 15 && Array.isArray(arr[arr.length - 1]) && !arr[arr.length - 1].length) arr.pop();
+  return pack(arr);
 }
 
 export function decode(s) {
@@ -84,6 +116,15 @@ export function decode(s) {
     const o = {};
     KEYS.forEach((k, i) => (o[k] = arr[i + 1]));
     o.spin = o.spin !== 0;
+    if (Array.isArray(o.n)) LINK_KINDS.forEach((k, i) => (o[k] = o.n[i]));
+    o.tints = {};
+    if (Array.isArray(o.t)) {
+      for (const p of o.t.slice(0, TINT_ORDER.length)) {
+        if (Array.isArray(p) && Number.isInteger(p[0]) && TINT_ORDER[p[0]]) o.tints[TINT_ORDER[p[0]]] = p[1];
+      }
+    }
+    delete o.n;
+    delete o.t;
     return sanitise(o);
   } catch {
     return null;

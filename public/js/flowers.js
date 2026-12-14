@@ -4,9 +4,10 @@ import { splat, lineGlyph, hash3, smooth, lerp } from "./engine.js";
 import { C } from "./palettes.js";
 
 const PI = Math.PI;
+export { PI };
 
 // Current local frame: origin o, axes b (x), a (y), c (z), uniform scale s.
-const F = { ox: 0, oy: 0, oz: 0, bx: 1, by: 0, bz: 0, ax: 0, ay: 1, az: 0, cx: 0, cy: 0, cz: 1, s: 1 };
+export const F = { ox: 0, oy: 0, oz: 0, bx: 1, by: 0, bz: 0, ax: 0, ay: 1, az: 0, cx: 0, cy: 0, cz: 1, s: 1 };
 
 export function frame(ox, oy, oz, dx, dy, dz, roll, s) {
   let l = Math.hypot(dx, dy, dz) || 1;
@@ -28,7 +29,7 @@ export function frame(ox, oy, oz, dx, dy, dz, roll, s) {
 
 // Splat a point given in local coordinates.
 // t: optional local tangent (the letter's up axis in free-glyph mode).
-function put(g, v, lx, ly, lz, nx, ny, nz, colour, back, glyph, tx = 0, ty = 0, tz = 0) {
+export function put(g, v, lx, ly, lz, nx, ny, nz, colour, back, glyph, tx = 0, ty = 0, tz = 0) {
   const s = F.s;
   splat(g, v,
     F.ox + (lx * F.bx + ly * F.ax + lz * F.cx) * s,
@@ -44,7 +45,7 @@ function put(g, v, lx, ly, lz, nx, ny, nz, colour, back, glyph, tx = 0, ty = 0, 
 }
 
 // Local line from p0 to p1 using direction glyphs (or a fixed glyph).
-function localLine(g, v, x0, y0, z0, x1, y1, z1, colour, glyph) {
+export function localLine(g, v, x0, y0, z0, x1, y1, z1, colour, glyph) {
   const s = F.s;
   const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
   const len = Math.hypot(dx, dy, dz) * s;
@@ -75,7 +76,7 @@ export function worldLine(g, v, pts, colour) {
 
 // One petal (tepal) built along a curling centre line.
 // opts: phi, a0 (opening), curl, L, W, cup, base radius, colours.
-function petal(g, v, o) {
+export function petal(g, v, o) {
   const { phi, a0, curl, L, W, cup, r0, shape, glyph } = o;
   const cp = Math.cos(phi), sp = Math.sin(phi);
   const nu = Math.max(6, Math.ceil(L * F.s * v.res * 1.7));
@@ -253,7 +254,7 @@ export function leaf(g, v, px, py, pz, dx, dz, up, len, width, droop = 0.6, glyp
   }
 }
 
-export const HEADS = { lily, tulip, daisy, gyp };
+export const BASE_HEADS = { lily, tulip, daisy, gyp };
 
 // Quadratic Bezier, returns sampled points [x,y,z].
 export function bezier(p0, p1, p2, upto = 1, n = 12) {
