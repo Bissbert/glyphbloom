@@ -74,8 +74,10 @@ button.primary:hover { filter: brightness(1.08); }
 .progress div { height: 100%; width: 0; background: var(--accent); }
 .status { min-height: 1.5em; color: var(--dim); font-size: 11px; margin: 8px 0 0; }
 
-footer { margin-top: 26px; display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); }
+footer { margin-top: 26px; display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; font-size: 11px; color: var(--dim); }
 footer a { color: var(--text); }
+footer .credit { flex-basis: 100%; font-size: 11px; }
+footer .credit a { color: var(--dim); }
 
 .viewer-bar { display: none; position: absolute; right: 14px; bottom: 14px; gap: 8px; }
 .viewer-bar .ghost { background: rgba(14, 11, 13, 0.7); color: var(--dim); }

@@ -17,3 +17,9 @@ cd public && python3 -m http.server 8765
 ## Deploy
 
 `public/` is the whole site. `_headers` sets the security headers on Cloudflare Pages.
+
+## Licence
+
+The code is MIT licensed, see [LICENSE](LICENSE).
+
+The note and interface are set in [Departure Mono](https://departuremono.com/) by Helena Zhang, used under the SIL Open Font License 1.1. The font and its licence are in `public/fonts/`; the font keeps its own licence and is not covered by the MIT licence.
