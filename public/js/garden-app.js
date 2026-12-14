@@ -1,7 +1,7 @@
 import { Stage, scaleFor } from "./stage.js";
-import { Garden, WRAP_TALL, WRAP_WIDE, replayGarden, cleanGarden, encodeGarden, gardenFromHash, GARDEN_MAX } from "./garden.js";
+import { Garden, WRAP_TALL, WRAP_WIDE, replayGarden, storyGarden, cleanGarden, encodeGarden, gardenFromHash, GARDEN_MAX } from "./garden.js";
 import { PALETTES, colours } from "./palettes.js";
-import { exportGif, exportVideo, videoType, saveOrShare } from "./export.js";
+import { exportGif, exportVideo, exportStill, videoType, saveOrShare } from "./export.js";
 import { STYLES, tiltOf } from "./style.js";
 
 const $ = (id) => document.getElementById(id);
@@ -186,14 +186,23 @@ function setupBuilder() {
 
   const bar = document.querySelector(".progress");
   const busy = (on) => {
-    $("gif").disabled = $("video").disabled = on;
+    $("gif").disabled = $("video").disabled = $("story").disabled = on;
     bar.hidden = !on;
     bar.firstElementChild.style.width = "0";
   };
   const progress = (p) => (bar.firstElementChild.style.width = `${Math.round(p * 100)}%`);
+  // Exports run until every flower is open, then hold the grown garden
+  // swaying in the wind for as long as the "stay in bloom" slider says.
+  const holdInput = $("hold"), holdOut = $("hold-out");
+  const hold = () => Number(holdInput.value);
+  const showHold = () => (holdOut.textContent = `${hold()} s`);
+  holdInput.addEventListener("input", showHold);
+  showHold();
+  const clipLength = (g) => Math.min(30, g.bloomed + hold());
+
   const clip = () => {
     const g = replayGarden(text());
-    return { g, seconds: Math.min(16, g.duration + 1) };
+    return { g, seconds: clipLength(g) };
   };
 
   $("gif").addEventListener("click", async () => {
@@ -210,6 +219,36 @@ function setupBuilder() {
       status(`gif ready, ${(blob.size / 1e6).toFixed(1)} MB.`);
     } catch (e) {
       status(`could not make the gif: ${e.message}`);
+    }
+    busy(false);
+  });
+
+  // A full 9:16 frame of flowers for an Instagram story: a video where the
+  // browser can record one, else a still picture of the grown garden.
+  $("story").addEventListener("click", async () => {
+    if (!need()) return;
+    busy(true);
+    const g = storyGarden(text());
+    const seconds = clipLength(g);
+    const like = { grid: stage.grid, view: stage.view, target: 0 };
+    const opts = {
+      like, paint: (s, t) => g.paint(s, t), colours: colours(palette, "none"),
+      fontPx: density + 2, width: 1080, height: 1920, seconds, onProgress: progress,
+    };
+    try {
+      if (videoType()) {
+        status(`recording the story, about ${Math.round(seconds)} seconds…`);
+        const blob = await exportVideo(opts);
+        const ext = blob.type.includes("mp4") ? "mp4" : "webm";
+        await saveOrShare(blob, `letter-garden-story.${ext}`);
+        status(ext === "mp4" ? "story ready." : "story ready (webm). instagram wants mp4: safari makes one.");
+      } else {
+        const blob = await exportStill({ ...opts, t: g.duration });
+        await saveOrShare(blob, "letter-garden-story.png");
+        status("story picture ready.");
+      }
+    } catch (e) {
+      status(`could not make the story: ${e.message}`);
     }
     busy(false);
   });

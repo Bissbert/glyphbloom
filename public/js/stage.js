@@ -69,13 +69,14 @@ export class Stage {
   }
 
   // Fits a world-space box into a band of rows [top, bottom).
-  fit(x0, x1, y0, y1, rowTop, rowBottom) {
+  // cover: fill the band and let the box spill past its edges instead.
+  fit(x0, x1, y0, y1, rowTop, rowBottom, cover = false) {
     const { cols } = this.grid;
     const v = this.view;
     const rows = Math.max(4, rowBottom - rowTop);
     const sY = rows / (y1 - y0);
     const sX = (cols - 2) / ((x1 - x0) * v.aspect);
-    v.scale = Math.min(sY, sX);
+    v.scale = cover ? Math.max(sY, sX) : Math.min(sY, sX);
     v.cx = cols / 2 - ((x0 + x1) / 2) * v.scale * v.aspect;
     v.cy = rowTop + rows / 2 + ((y0 + y1) / 2) * v.scale;
   }

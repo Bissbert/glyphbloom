@@ -87,6 +87,16 @@ export async function exportVideo({ paint, colours, fontPx, width, height, secon
   return new Blob(parts, { type: type.split(";")[0] });
 }
 
+// One frame at time t, as a PNG.
+export async function exportStill({ paint, colours, fontPx, width, height, t, like }) {
+  const canvas = document.createElement("canvas");
+  const stage = new Stage(canvas, { width, height });
+  stage.setColours(colours);
+  match(stage, like, paint, fontPx);
+  paint(stage, t);
+  return new Promise((r, x) => canvas.toBlob((b) => (b ? r(b) : x(new Error("no picture"))), "image/png"));
+}
+
 export function download(blob, name) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

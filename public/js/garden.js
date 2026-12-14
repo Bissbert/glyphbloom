@@ -95,7 +95,7 @@ export class Garden {
 
   // Works out target positions; snap puts plants there at once.
   place(snap) {
-    this.lay = layoutText(this.cps, this.wrap);
+    this.lay = this.fixed || layoutText(this.cps, this.wrap);
     const { pos, rows, nRows } = this.lay;
     this.plants.forEach((pl, i) => {
       if (!pl) return;
@@ -157,14 +157,17 @@ export class Garden {
     const g = stage.grid, v = stage.view;
     g.clear();
     const { rows, nRows } = this.lay;
-    const pitch = 0.5;
-    const target = this.frame(pitch);
+    const { pitch = 0.5, persp = 6, cover = false } = this.camera || {};
+    v.persp = persp;
+    const target = this.frame(pitch, persp);
     // ease the framing so typing a long word does not jolt the view
     if (!this.box || still) this.box = { ...target };
     else for (const k in target) this.box[k] += (target[k] - this.box[k]) * 0.08;
-    const b = this.box;
-    const top = 1, bottom = g.rows - (caption ? 3 : 1);
-    stage.fit(b.x0, b.x1, b.y0, b.y1, top, bottom);
+    let b = this.box;
+    // a covered frame crops into the field so no edge or bare soil shows
+    if (cover) b = { x0: b.x0 + 0.6, x1: b.x1 - 0.6, y0: b.y0 + 0.5, y1: b.y1 - 0.45 };
+    const top = cover ? 0 : 1, bottom = g.rows - (caption ? 3 : cover ? 0 : 1);
+    stage.fit(b.x0, b.x1, b.y0, b.y1, top, bottom, cover);
     v.setAngles(still ? 0 : Math.sin(t * 0.25) * 0.08, pitch);
 
     // soil under each row
@@ -234,7 +237,41 @@ export function replayGarden(text) {
     return pl;
   });
   g.place(true);
-  g.duration = t + GROW + BLOOM + 1.2;
+  g.bloomed = t + GROW + BLOOM;
+  g.duration = g.bloomed + 1.2;
+  return g;
+}
+
+// A garden that fills a tall frame (an Instagram story, 9:16): the letters of
+// the text (spaces left out) are sown over and over in even, staggered rows,
+// seen almost flat so the rows stack up the whole screen. The frame is
+// covered, so the field runs past every edge.
+export function storyGarden(text, ratio = 16 / 9, sow = 6) {
+  const letters = Array.from(text.replace(/\s+/g, "")).slice(0, GARDEN_MAX);
+  const seq = letters.length ? letters : Array.from("flowers");
+  const g = new Garden();
+  g.camera = { pitch: 0.62, persp: 40, cover: true };
+  const cols = 8;
+  let nRows = 2;
+  const lay = (r) => ({ pos: [], rows: new Array(r).fill(cols), nRows: r });
+  for (; nRows < 60; nRows++) {
+    g.lay = lay(nRows);
+    const b = g.frame(g.camera.pitch, g.camera.persp);
+    if ((b.y1 - b.y0) / (b.x1 - b.x0) >= ratio * 1.04) break;
+  }
+  const cps = [];
+  const L = lay(nRows);
+  for (let r = 0; r < nRows; r++)
+    for (let c = 0; c < cols; c++) {
+      L.pos.push({ col: c + (r % 2 ? 0.5 : 0) - 0.25, row: r });
+      cps.push(seq[cps.length % seq.length]);
+    }
+  g.cps = cps;
+  g.fixed = L;
+  g.plants = cps.map((ch, i) => g.plant(ch, 0.3 + hash3(i, 17, 5) * sow));
+  g.place(true);
+  g.bloomed = 0.3 + sow + GROW + BLOOM;
+  g.duration = g.bloomed + 1.5;
   return g;
 }
 

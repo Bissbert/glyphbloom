@@ -41,6 +41,8 @@ input:not([type]), input[type="text"], textarea {
 input::placeholder, textarea::placeholder { color: #5e5560; }
 .field.range { align-items: center; }
 .field.range > span { padding-top: 0; }
+.field.hold { grid-template-columns: auto 1fr 34px; margin-top: 12px; }
+.field.hold output { color: var(--dim); font-size: 12.5px; text-align: right; }
 input[type="range"] { width: 100%; accent-color: var(--accent); }
 .check { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 12.5px; cursor: pointer; }
 .check input { accent-color: var(--accent); width: 16px; height: 16px; }
