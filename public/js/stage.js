@@ -20,7 +20,12 @@ export class Stage {
     this.target = 0; // letters per world unit the view is held at (0 = free)
     this.maxDpr = 2.5; // lowered on slow devices instead of coarsening the letters
     this.dpr = 1;
-    this.texts = []; // text lines drawn over the grid: {str, x, y, colour} in device px
+    this.texts = []; // text lines drawn over the grid: {str, x, y, colour, big} in device px
+    // note text: size in css px, names drawn `nameScale` larger, and an extra
+    // gap above the note as a share of the height (the share view on phones)
+    this.textPx = TEXT_PX;
+    this.nameScale = 1;
+    this.textTop = 0;
   }
 
   // Free-glyph mode: letters become cards that turn and scale in 3D.
@@ -56,7 +61,8 @@ export class Stage {
     if (this.canvas.width !== w) this.canvas.width = w;
     if (this.canvas.height !== h) this.canvas.height = h;
     this.dpr = dpr;
-    this.textCell = measureCell(TEXT_PX * dpr, MONO);
+    this.textCell = measureCell(this.textPx * dpr, MONO);
+    this.nameCell = measureCell(this.textPx * this.nameScale * dpr, MONO);
     const cell = measureCell(fontPx * dpr, MONO);
     const cols = Math.max(10, Math.floor(w / cell.cellW));
     const rows = Math.max(10, Math.floor(h / cell.cellH));
@@ -92,6 +98,7 @@ export class Stage {
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     for (const t of this.texts) {
+      ctx.font = t.big ? this.nameCell.font : this.textCell.font;
       ctx.fillStyle = this.shades.css[t.colour][LEVELS - 1];
       ctx.fillText(t.str, t.x, t.y);
     }
