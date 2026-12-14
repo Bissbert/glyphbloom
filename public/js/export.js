@@ -2,6 +2,7 @@
 import { Stage } from "./stage.js";
 import { GifWriter } from "./gif.js";
 import { LEVELS } from "./engine.js";
+import { loadNoteFont } from "./lettering.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -49,6 +50,7 @@ function gifPalette(stage, paint, frames, fps) {
 // paint(stage, t) draws one frame. colours: {bg, list}.
 // like: the live stage to copy density and style from.
 export async function exportGif({ paint, colours, fontPx, width, height, seconds, fps = 12, like, note, onProgress }) {
+  await loadNoteFont();
   const canvas = document.createElement("canvas");
   let stage = new Stage(canvas, { width, height });
   stage.setColours(colours);
@@ -248,6 +250,7 @@ async function encodeMp4(cfg, canvas, stage, paint, seconds, fps, onProgress, ow
 }
 
 export async function exportVideo({ paint, colours, fontPx, width, height, seconds, like, note, onProgress, fps = 30, tune = {} }) {
+  await loadNoteFont();
   const cfg = await avcConfig(width, height, fps);
   if (cfg) {
     const canvas = document.createElement("canvas");
@@ -304,6 +307,7 @@ async function recordVideo({ paint, colours, fontPx, width, height, seconds, lik
 
 // One frame at time t, as a PNG.
 export async function exportStill({ paint, colours, fontPx, width, height, t, like, note }) {
+  await loadNoteFont();
   const canvas = document.createElement("canvas");
   const stage = new Stage(canvas, { width, height });
   stage.setColours(colours);

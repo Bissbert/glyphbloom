@@ -1,5 +1,6 @@
 // A canvas that renders a scene into a character grid, sized to its box.
 import { Grid, View, measureCell, drawGrid, buildShades, MONO, LEVELS } from "./engine.js";
+import { NOTE_FONT, snapPx } from "./lettering.js";
 
 // Letters per world unit at density d: the same on every screen, so a bouquet
 // made on a laptop looks the same on a phone, only smaller or larger.
@@ -61,8 +62,8 @@ export class Stage {
     if (this.canvas.width !== w) this.canvas.width = w;
     if (this.canvas.height !== h) this.canvas.height = h;
     this.dpr = dpr;
-    this.textCell = measureCell(this.textPx * dpr, MONO);
-    this.nameCell = measureCell(this.textPx * this.nameScale * dpr, MONO);
+    this.textCell = measureCell(snapPx(this.textPx * dpr), NOTE_FONT);
+    this.nameCell = measureCell(snapPx(this.textPx * this.nameScale * dpr), NOTE_FONT);
     const cell = measureCell(fontPx * dpr, MONO);
     const cols = Math.max(10, Math.floor(w / cell.cellW));
     const rows = Math.max(10, Math.floor(h / cell.cellH));
@@ -94,13 +95,13 @@ export class Stage {
     drawGrid(this.ctx, this.grid, this.layout, this.shades, ramp, spell);
     if (!this.texts.length) return;
     const ctx = this.ctx;
-    ctx.font = this.textCell.font;
-    ctx.textAlign = "center";
+    ctx.textAlign = "left";
     ctx.textBaseline = "top";
     for (const t of this.texts) {
       ctx.font = t.big ? this.nameCell.font : this.textCell.font;
       ctx.fillStyle = this.shades.css[t.colour][LEVELS - 1];
-      ctx.fillText(t.str, t.x, t.y);
+      // whole pixels: a centred line can land on half a pixel
+      ctx.fillText(t.str, Math.round(t.x - ctx.measureText(t.str).width / 2), Math.round(t.y));
     }
     ctx.textAlign = "start";
   }

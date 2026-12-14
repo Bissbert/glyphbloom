@@ -4,6 +4,7 @@ import { DEFAULTS, sanitise, encode, decode, fromHash } from "./config.js";
 import { PALETTES, PAPERS, colours, mainColour } from "./palettes.js";
 import { KINDS, GROUPS, MAX_STEMS } from "./kinds.js";
 import { STYLES } from "./style.js";
+import { loadNoteFont } from "./lettering.js";
 import { exportGif, exportVideo, canVideo, saveOrShare } from "./export.js";
 
 const $ = (id) => document.getElementById(id);
@@ -88,6 +89,7 @@ applyColours();
 relayout();
 new ResizeObserver(relayout).observe($("stage"));
 document.fonts?.ready.then(relayout);
+loadNoteFont().then(relayout);
 requestAnimationFrame(frame);
 $("note-text").textContent = [cfg.to && `For ${cfg.to}.`, cfg.msg, cfg.from && `From ${cfg.from}.`].filter(Boolean).join(" ");
 
