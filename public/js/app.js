@@ -2,6 +2,7 @@ import { Stage } from "./stage.js";
 import { buildBouquet, paintBouquet } from "./bouquet.js";
 import { DEFAULTS, sanitise, encode, fromHash } from "./config.js";
 import { PALETTES, PAPERS, colours } from "./palettes.js";
+import { STYLES } from "./style.js";
 import { exportGif, exportVideo, videoType, saveOrShare } from "./export.js";
 
 const $ = (id) => document.getElementById(id);
@@ -132,6 +133,7 @@ function setupBuilder() {
     classic: { label: ".:+#@" }, fine: { label: "fine" }, blocks: { label: "░▒▓" },
     dots: { label: "·*o" }, name: { label: "their name" },
   }, "glyphs");
+  chips($("style"), STYLES, "style");
 
   const dens = $("density");
   dens.value = cfg.density;

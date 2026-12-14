@@ -1,2 +1,5 @@
 .wrangler/
 .DS_Store
+public/proto.html
+public/css/proto.css
+public/js/proto.js

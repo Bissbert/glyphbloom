@@ -2,6 +2,7 @@ import { Stage } from "./stage.js";
 import { Garden, replayGarden, cleanGarden, encodeGarden, gardenFromHash, GARDEN_MAX } from "./garden.js";
 import { PALETTES, colours } from "./palettes.js";
 import { exportGif, exportVideo, videoType, saveOrShare } from "./export.js";
+import { STYLES, tiltOf } from "./style.js";
 
 const $ = (id) => document.getElementById(id);
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -13,6 +14,8 @@ let palette = gifted?.palette || "dusk";
 let density = 11;
 
 const stage = new Stage($("stage"));
+let style = gifted?.style || "upright";
+stage.setTilt(tiltOf(style));
 let garden = viewing ? replayGarden(gifted.text) : new Garden();
 let t0 = performance.now();
 let last = t0;
@@ -107,6 +110,22 @@ function setupBuilder() {
     box.append(b);
   }
 
+  const sbox = $("style");
+  for (const [k, o] of Object.entries(STYLES)) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip";
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", String(k === style));
+    b.textContent = o.label;
+    b.addEventListener("click", () => {
+      style = k;
+      stage.setTilt(tiltOf(k));
+      sbox.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-checked", String(c === b)));
+    });
+    sbox.append(b);
+  }
+
   const dens = $("density");
   dens.addEventListener("input", () => {
     density = Math.max(7, Math.min(18, Number(dens.value) || 11));
@@ -124,7 +143,7 @@ function setupBuilder() {
 
   $("copy").addEventListener("click", async () => {
     if (!need()) return;
-    const url = `${location.origin}/garden#g=${encodeGarden({ text: text(), palette })}`;
+    const url = `${location.origin}/garden#g=${encodeGarden({ text: text(), palette, style })}`;
     try {
       if (navigator.share && matchMedia("(pointer: coarse)").matches) {
         await navigator.share({ title: "a garden for you", url });
@@ -145,7 +164,7 @@ function setupBuilder() {
     const k = heads > 9 ? 9 / heads : 1;
     const gift = {
       lily: Math.round(n.lily * k), tulip: Math.round(n.tulip * k), daisy: Math.round(n.daisy * k),
-      gyp: Math.min(8, Math.max(3, n.gyp)), msg: text(), palette,
+      gyp: Math.min(8, Math.max(3, n.gyp)), msg: text(), palette, style,
     };
     try { sessionStorage.setItem("garden-gather", JSON.stringify(gift)); } catch { /* private mode */ }
     location.href = "/";

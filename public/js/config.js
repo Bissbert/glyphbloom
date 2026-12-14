@@ -2,12 +2,13 @@
 // Fragments never reach the server, so messages stay between the two people.
 import { PALETTES, PAPERS } from "./palettes.js";
 import { CHARSETS } from "./engine.js";
+import { STYLES } from "./style.js";
 
 export const LIMITS = { to: 40, from: 40, msg: 180 };
 
 export const DEFAULTS = {
   v: 1, lily: 5, tulip: 0, daisy: 0, gyp: 5,
-  palette: "dusk", paper: "kraft", glyphs: "classic", density: 11,
+  palette: "dusk", paper: "kraft", glyphs: "classic", style: "upright", density: 11,
   spin: false, to: "", msg: "", from: "", seed: 7,
 };
 
@@ -38,6 +39,7 @@ export function sanitise(o) {
     palette: pick(o.palette, PALETTES, d.palette),
     paper: pick(o.paper, PAPERS, d.paper),
     glyphs: pick(o.glyphs, GLYPH_MODES, d.glyphs),
+    style: pick(o.style, STYLES, d.style),
     density: int(o.density, 7, 18, d.density),
     spin: o.spin !== false,
     to: str(o.to, LIMITS.to),
@@ -49,7 +51,7 @@ export function sanitise(o) {
   return c;
 }
 
-const KEYS = ["lily", "tulip", "daisy", "gyp", "palette", "paper", "glyphs", "density", "spin", "to", "msg", "from", "seed"];
+const KEYS = ["lily", "tulip", "daisy", "gyp", "palette", "paper", "glyphs", "density", "spin", "to", "msg", "from", "seed", "style"]; // add new keys at the end
 
 // JSON array <-> base64url. unpack returns null for anything malformed.
 export function pack(arr) {

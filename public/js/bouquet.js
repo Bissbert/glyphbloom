@@ -1,4 +1,5 @@
 // Bouquet scene: lays out flowers from a config and renders a frame at time t.
+import { tiltOf } from "./style.js";
 import { splat, rng, smooth, clamp01, lerp, hash3, CHARSETS } from "./engine.js";
 import { wrap } from "./config.js";
 import { HEADS, frame, worldLine, leaf, bezier } from "./flowers.js";
@@ -216,6 +217,7 @@ export function rampFor(cfg) {
 // Lays out text and the bouquet, and draws one frame on a stage.
 export function paintBouquet(stage, sc, t, still = false) {
   const cfg = sc.cfg;
+  stage.setTilt(tiltOf(cfg.style));
   const g = stage.grid, v = stage.view;
   g.clear();
   const width = Math.max(12, Math.min(g.cols - 4, 52));

@@ -20,6 +20,12 @@ export class Stage {
     this.view.resK = on ? resK || 0.42 : 1;
   }
 
+  // Tilt mode: the usual grid, but each letter turns with the surface.
+  // mode: false | "lean" (letters lean a little) | "turn" (letters lie in the surface)
+  setTilt(mode) {
+    this.grid.tilt = mode === true ? "lean" : mode || false;
+  }
+
   setColours({ bg, list }) {
     this.layout.bg = bg;
     this.shades = buildShades(list, bg);

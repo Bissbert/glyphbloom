@@ -23,6 +23,11 @@ export class Grid {
     this.lum = new Float32Array(n);
     this.depth = new Float32Array(n);
     this.order = new Uint32Array(n);
+    // tilt mode: per-cell letter axes in cell units (x axis a,b; y axis c,d)
+    this.ta = new Float32Array(n); this.tb = new Float32Array(n);
+    this.tc = new Float32Array(n); this.td = new Float32Array(n);
+    this.tilted = new Uint8Array(n);
+    this.tox = new Float32Array(n); this.toy = new Float32Array(n); // offset from cell centre
     if (!this.pcap) this.grow(4096);
   }
   // Free-glyph buffers: one entry per letter card.
@@ -41,6 +46,7 @@ export class Grid {
     this.tag = 0; // sequence number for the next cards (letters spelled along a curve)
     this.colour.fill(0);
     this.glyph.fill(0);
+    this.tilted.fill(0);
     this.depth.fill(-1e9);
   }
   // Text always lands on top of the scene.
@@ -61,6 +67,7 @@ export class Grid {
       this.colour[k] = colour;
       this.lum[k] = lum;
       this.depth[k] = 1e9;
+      this.tilted[k] = 0;
     }
   }
 }
@@ -138,6 +145,75 @@ export function splat(grid, v, x, y, z, nx, ny, nz, colour, back, glyph, dim = 1
   grid.colour[i] = c;
   grid.lum[i] = lum;
   grid.glyph[i] = glyph || 0;
+  grid.tilted[i] = 0;
+  if (grid.tilt) tiltCell(grid, v, i, nx2, ny2, nz2, tx, ty, tz, glyph, fc, fr, k);
+}
+
+// Surface axes for a letter in view space: up follows the tangent (or world
+// up), right = up x normal. Leaves them in AX.
+const AX = { ux: 0, uy: 0, wx: 0, wy: 0 };
+function axes(v, nx, ny, nz, tx, ty, tz) {
+  let ux = tx * v.cyw + tz * v.syw;
+  const u1z = -tx * v.syw + tz * v.cyw;
+  let uy = ty * v.cpt - u1z * v.spt;
+  let uz = ty * v.spt + u1z * v.cpt;
+  if (nx === 0 && ny === 0 && nz === 0) nz = 1; // no normal: face the camera
+  let dt = ux * nx + uy * ny + uz * nz;
+  ux -= nx * dt; uy -= ny * dt; uz -= nz * dt;
+  let ul = Math.hypot(ux, uy, uz);
+  if (ul < 1e-4) {
+    ux = 0; uy = 1; uz = 0;
+    dt = ny;
+    ux -= nx * dt; uy -= ny * dt; uz -= nz * dt;
+    ul = Math.hypot(ux, uy, uz) || 1;
+  }
+  ux /= ul; uy /= ul; uz /= ul;
+  AX.ux = ux; AX.uy = uy;
+  AX.wx = uy * nz - uz * ny; AX.wy = uz * nx - ux * nz;
+}
+
+// Tilt mode: the cell keeps one upright-sized letter, turned to follow the
+// surface and squashed where the surface turns away (never below 35%).
+function tiltCell(grid, v, i, nx, ny, nz, tx, ty, tz, glyph, fc, fr, k) {
+  // no tangent and no normal (text, dots): stays upright
+  if (tx === 0 && ty === 0 && tz === 0 && nx === 0 && ny === 0 && nz === 0) return;
+  if (glyph === 45 || glyph === 47 || glyph === 92 || glyph === 124 || glyph === 95) return;
+  axes(v, nx, ny, nz, tx, ty, tz);
+  if (grid.tilt === "turn") {
+    // the letter lies in the surface: full turn and foreshortening
+    // turn the letter to the surface's direction on screen and squash it by
+    // how much each axis is foreshortened, but never shear it (shear smears)
+    // letters run along the surface direction, like writing along a petal
+    const lw = Math.hypot(AX.wx, AX.wy), lu = Math.hypot(AX.ux, AX.uy);
+    if (lu < 1e-4) return;
+    let rx = AX.ux / lu, ry = -AX.uy / lu; // on screen, y down
+    if (rx < 0) { rx = -rx; ry = -ry; } // reading left to right
+    // a little over one cell so neighbours touch, and only mild squashing,
+    // so the surface stays as dense as the upright grid
+    const sr = 1.12 * Math.max(0.85, Math.min(1, lu)), sd = 1.12 * Math.max(0.85, Math.min(1, lw));
+    // sprite x -> along (rx, ry); sprite y (down) -> (-ry, rx)
+    grid.ta[i] = rx * sr; grid.tb[i] = ry * sr;
+    grid.tc[i] = -ry * sd; grid.td[i] = rx * sd;
+    // letters stay pinned to their cell, so they do not drift while turning
+    grid.tox[i] = 0; grid.toy[i] = 0;
+    grid.tilted[i] = 1;
+    return;
+  }
+  grid.tox[i] = 0; grid.toy[i] = 0;
+  const { ux, uy } = AX;
+  if (Math.hypot(ux, uy) < 1e-4) return;
+  // screen angle of the surface direction, folded to the nearest axis so a
+  // letter never lies on its side; then softened so it only leans
+  let th = Math.atan2(ux, uy); // 0 = straight up
+  const q = Math.PI / 2;
+  th -= Math.round(th / q) * q; // -45..45 degrees
+  th *= v.lean ?? 1;
+  // narrower where the surface turns away from us
+  const sx = 1 - (1 - Math.max(0, Math.min(1, Math.abs(nz) || 1))) * 0.45;
+  const c = Math.cos(th), sn = Math.sin(th);
+  grid.ta[i] = c * sx; grid.tb[i] = sn * sx;
+  grid.tc[i] = -sn; grid.td[i] = c;
+  grid.tilted[i] = 1;
 }
 
 // Adds one letter card. The card lies in the surface: its up axis is the
@@ -312,16 +388,35 @@ export function drawGrid(ctx, grid, layout, shades, ramp, spell = false) {
   const codes = ramp.map((c) => c.charCodeAt(0));
   const rl = codes.length - 1;
   if (grid.free && grid.np) drawCards(ctx, grid, layout, shades, codes, spell);
-  const cols = grid.cols, n = cols * grid.rows;
-  for (let i = 0; i < n; i++) {
+  const cols = grid.cols, rows = grid.rows, n = cols * rows;
+  // Turned letters reach past their cell, so they are drawn back to front.
+  let m = 0;
+  if (!grid.ord2 || grid.ord2.length < n) grid.ord2 = new Uint32Array(n);
+  const ord = grid.ord2;
+  for (let i = 0; i < n; i++) if (grid.colour[i]) ord[m++] = i;
+  if (grid.tilt) {
+    const depth = grid.depth;
+    ord.subarray(0, m).sort((p, q) => depth[p] - depth[q]);
+  }
+  for (let q = 0; q < m; q++) {
+    const i = ord[q];
     const colour = grid.colour[i];
-    if (!colour) continue;
     const lum = grid.lum[i];
     const level = Math.min(LEVELS - 1, (lum * LEVELS) | 0);
     const code = grid.glyph[i] || codes[Math.min(rl, (Math.pow(lum, 0.6) * rl + 0.5) | 0)];
     if (code === 32) continue;
     const slot = sprite(a, code, colour, level, shades.css[colour][level]);
     const r = (i / cols) | 0;
+    if (grid.tilted[i]) {
+      // cell axes are in "one cell" units; the sprite is one cell big
+      // view space is isotropic in pixels, so the axes apply as they are
+      ctx.setTransform(grid.ta[i], grid.tb[i], grid.tc[i], grid.td[i],
+        offX + (i - r * cols + 0.5 + grid.tox[i]) * cellW, offY + (r + 0.5 + grid.toy[i]) * cellH);
+      ctx.drawImage(canvas, (slot % ATLAS_COLS) * sw, ((slot / ATLAS_COLS) | 0) * sh, sw, sh,
+        -sw / 2, -sh / 2, sw, sh);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      continue;
+    }
     ctx.drawImage(canvas, (slot % ATLAS_COLS) * sw, ((slot / ATLAS_COLS) | 0) * sh, sw, sh,
       Math.round(offX + (i - r * cols) * cellW) - 1, Math.round(offY + r * cellH) - 1, sw, sh);
   }

@@ -10,6 +10,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 // Returns the font size used.
 function match(stage, like, paint, fallback) {
   stage.setFree(like?.grid.free, like?.view.resK);
+  stage.setTilt(like?.grid.tilt);
   let px = fallback;
   if (like && like.view.scale > 0) {
     const target = like.view.scale * (like.fontPx / (like.density || like.fontPx));

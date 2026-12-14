@@ -1,6 +1,7 @@
 // A bed of flowers grown from typed text. Each character grows one plant
 // whose petals are drawn with that character. Spaces leave a gap, a new
 // line starts a new row further back, deleted characters wilt away.
+import { STYLES } from "./style.js";
 import { splat, hash3, smooth, clamp01, CHARSETS } from "./engine.js";
 import { C } from "./palettes.js";
 import { frame, HEADS, bezier, worldLine, leaf } from "./flowers.js";
@@ -214,8 +215,8 @@ export function cleanGarden(text) {
   return s;
 }
 
-export function encodeGarden({ text, palette }) {
-  return pack([1, text, palette]);
+export function encodeGarden({ text, palette, style }) {
+  return pack([1, text, palette, style]);
 }
 
 export function gardenFromHash(hash) {
@@ -225,5 +226,5 @@ export function gardenFromHash(hash) {
   if (!arr) return null;
   const text = cleanGarden(arr[1]);
   if (!text.trim()) return null;
-  return { text, palette: pick(arr[2], PALETTES, "dusk") };
+  return { text, palette: pick(arr[2], PALETTES, "dusk"), style: pick(arr[3], STYLES, "upright") };
 }
