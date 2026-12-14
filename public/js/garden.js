@@ -1,0 +1,229 @@
+// A bed of flowers grown from typed text. Each character grows one plant
+// whose petals are drawn with that character. Spaces leave a gap, a new
+// line starts a new row further back, deleted characters wilt away.
+import { splat, hash3, smooth, clamp01, CHARSETS } from "./engine.js";
+import { C } from "./palettes.js";
+import { frame, HEADS, bezier, worldLine, leaf } from "./flowers.js";
+import { pack, unpack, str, pick } from "./config.js";
+import { PALETTES } from "./palettes.js";
+
+export const GARDEN_MAX = 160; // code points
+const ROW = 11; // soft wrap width in characters
+const DX = 0.34, DZ = 0.62, GROUND = -0.72;
+const GROW = 1.4, BLOOM = 2.2, WILT = 1.3;
+const RAMP = Array.from(CHARSETS.classic);
+
+const PUNCT = /[\p{P}\p{S}]/u;
+const glyphOf = (ch) => {
+  const c = ch.codePointAt(0);
+  return c > 0x20 && c <= 0xffff ? c : 42; // astral characters become *
+};
+function kindOf(ch) {
+  if (PUNCT.test(ch)) return "gyp";
+  const h = hash3(ch.codePointAt(0), 3, 9);
+  return h < 0.45 ? "lily" : h < 0.75 ? "tulip" : "daisy";
+}
+
+// Grid positions (col,row) for each code point; null for spaces and newlines.
+function layoutText(cps) {
+  const pos = new Array(cps.length).fill(null);
+  const rows = [];
+  let row = 0, col = 0;
+  // break before a word that would pass ROW, if the line has something on it
+  for (let i = 0; i < cps.length; i++) {
+    const ch = cps[i];
+    if (ch === "\n") { rows[row] = Math.max(rows[row] || 0, col); row++; col = 0; continue; }
+    if (ch === " " || ch === "\t") {
+      if (col >= ROW) { rows[row] = col; row++; col = 0; } else col++;
+      continue;
+    }
+    if (col > 0 && (cps[i - 1] === " " || cps[i - 1] === "\t")) {
+      let len = 0;
+      while (i + len < cps.length && !/\s/.test(cps[i + len])) len++;
+      if (col + len > ROW && len <= ROW) { rows[row] = col; row++; col = 0; }
+    }
+    if (col >= ROW + 4) { rows[row] = col; row++; col = 0; }
+    pos[i] = { col, row };
+    col++;
+    rows[row] = Math.max(rows[row] || 0, col);
+  }
+  return { pos, rows: rows.map((n) => n || 0), nRows: Math.max(1, row + 1) };
+}
+
+export class Garden {
+  constructor() {
+    this.cps = [];
+    this.plants = []; // aligned with cps; null for whitespace
+    this.dying = [];
+    this.nextId = 1;
+    this.lay = layoutText([]);
+    this.box = null;
+  }
+
+  // Applies a text edit at time t (seconds). Plants for kept characters stay.
+  setText(text, t) {
+    const next = Array.from(text);
+    const prev = this.cps;
+    let p = 0;
+    while (p < prev.length && p < next.length && prev[p] === next[p]) p++;
+    let s = 0;
+    while (s < prev.length - p && s < next.length - p && prev[prev.length - 1 - s] === next[next.length - 1 - s]) s++;
+    const removed = this.plants.slice(p, prev.length - s);
+    for (const pl of removed) if (pl) { pl.died = t; this.dying.push(pl); }
+    const born = next.slice(p, next.length - s).map((ch, k) => this.plant(ch, t + k * 0.05));
+    this.plants = [...this.plants.slice(0, p), ...born, ...this.plants.slice(prev.length - s)];
+    this.cps = next;
+    this.place(false);
+  }
+
+  plant(ch, t) {
+    if (/\s/.test(ch)) return null;
+    const id = this.nextId++;
+    const h = hash3(id, ch.codePointAt(0), 1);
+    return {
+      id, ch, kind: kindOf(ch), glyph: glyphOf(ch), born: t, died: null,
+      height: 0.7 + 0.5 * h, lean: (hash3(id, 2, 2) - 0.5) * 0.5,
+      roll: hash3(id, 3, 3) * 6.283, phase: hash3(id, 4, 4) * 6.283,
+      leafSide: hash3(id, 5, 5) < 0.5 ? -1 : 1, hasLeaf: hash3(id, 6, 6) < 0.6,
+      spots: hash3(id, 7, 7) < 0.5, x: null, z: 0, tx: 0, tz: 0,
+    };
+  }
+
+  // Works out target positions; snap puts plants there at once.
+  place(snap) {
+    this.lay = layoutText(this.cps);
+    const { pos, rows, nRows } = this.lay;
+    this.plants.forEach((pl, i) => {
+      if (!pl) return;
+      const { col, row } = pos[i];
+      pl.tx = (col - (rows[row] - 1) / 2) * DX;
+      pl.tz = -(nRows - 1 - row) * DZ; // first line at the back
+      if (snap || pl.x === null) { pl.x = pl.tx; pl.z = pl.tz; }
+    });
+  }
+
+  // Moves plants toward their places (live editing only).
+  step(dt, t) {
+    const k = Math.min(1, dt * 7);
+    for (const pl of this.plants) {
+      if (!pl) continue;
+      pl.x += (pl.tx - pl.x) * k;
+      pl.z += (pl.tz - pl.z) * k;
+    }
+    this.dying = this.dying.filter((pl) => t - pl.died < WILT + 0.4);
+  }
+
+  // Draws the garden at time t onto a stage.
+  paint(stage, t, { still = false, caption = "" } = {}) {
+    const g = stage.grid, v = stage.view;
+    g.clear();
+    const { rows, nRows } = this.lay;
+    const widest = Math.max(4, ...rows);
+    const pitch = 0.5;
+    const halfW = (widest * DX) / 2 + 0.45;
+    const depth = (nRows - 1) * DZ;
+    const target = {
+      x0: -halfW, x1: halfW,
+      y0: GROUND - 0.25 - depth * 0.05,
+      y1: 1.1 + depth * Math.sin(pitch) * 0.95,
+    };
+    // ease the framing so typing a long word does not jolt the view
+    if (!this.box || still) this.box = { ...target };
+    else for (const k in target) this.box[k] += (target[k] - this.box[k]) * 0.08;
+    const b = this.box;
+    const top = 1, bottom = g.rows - (caption ? 3 : 1);
+    stage.fit(b.x0, b.x1, b.y0, b.y1, top, bottom);
+    v.setAngles(still ? 0 : Math.sin(t * 0.25) * 0.08, pitch);
+
+    // soil under each row
+    for (let r = 0; r < nRows; r++) {
+      const n = Math.max(1, rows[r]);
+      const w = (n * DX) / 2 + 0.2;
+      const steps = Math.ceil(w * 2 * v.res * 1.2);
+      for (let i = 0; i <= steps; i++) {
+        const x = -w + (2 * w * i) / steps;
+        for (let j = -1; j <= 1; j++) {
+          const z = -(nRows - 1 - r) * DZ + j * 0.08;
+          splat(g, v, x, GROUND, z, 0, 1, 0, C.wilt, C.wilt, hash3(i, j, r) < 0.5 ? 46 : 95, 0.55);
+        }
+      }
+    }
+    for (const pl of this.plants) if (pl && pl.born <= t) this.drawPlant(g, v, pl, t, 0);
+    for (const pl of this.dying) this.drawPlant(g, v, pl, t, clamp01((t - pl.died) / WILT));
+
+    if (caption) {
+      const cps = Array.from(caption).slice(0, g.cols - 2);
+      g.text(Math.floor((g.cols - cps.length) / 2), g.rows - 2, cps.join(""), C.textDim);
+    }
+    stage.draw(RAMP);
+  }
+
+  drawPlant(g, v, pl, t, wilt) {
+    const age = t - pl.born;
+    const gr = smooth(age / GROW);
+    if (gr <= 0) return;
+    const bloom = clamp01((age - GROW * 0.6) / BLOOM);
+    const sway = Math.sin(t * 0.9 + pl.phase) * 0.035 * (1 - wilt);
+    const base = [pl.x, GROUND, pl.z];
+    const H = pl.height * gr * (1 - 0.35 * smooth(wilt));
+    const droop = smooth(wilt);
+    const top = [pl.x + pl.lean * 0.25 * H + sway + droop * 0.18, GROUND + H, pl.z + droop * 0.08];
+    const ctrl = [pl.x + pl.lean * 0.05, GROUND + H * 0.55, pl.z];
+    const pts = bezier(base, ctrl, top, 1, 8);
+    worldLine(g, v, pts, wilt > 0.5 ? C.wilt : C.stem);
+    if (pl.hasLeaf && gr > 0.5 && pl.kind !== "gyp") {
+      const p = pts[3];
+      leaf(g, v, p[0], p[1], p[2], pl.leafSide, 0.25, 0.9 - droop * 0.8, 0.2 * smooth((gr - 0.5) / 0.5), 0.035, 0.8);
+    }
+    // the head nods forward as it wilts
+    const ax = [pl.lean * 0.3 + sway * 2, Math.cos(droop * 1.9), 0.55 + Math.sin(droop * 1.9)];
+    const size = (pl.kind === "gyp" ? 0.55 : 0.3) * (0.4 + 0.6 * gr) * (1 - 0.3 * droop);
+    frame(top[0], top[1], top[2], ax[0], ax[1], ax[2], pl.roll, size);
+    HEADS[pl.kind](g, v, pl, bloom, wilt, pl.glyph);
+  }
+
+  // Counts for turning the garden into a bouquet.
+  tally() {
+    const n = { lily: 0, tulip: 0, daisy: 0, gyp: 0 };
+    for (const pl of this.plants) if (pl) n[pl.kind]++;
+    return n;
+  }
+}
+
+// A garden whose characters are typed in one by one from t = 0.
+export function replayGarden(text) {
+  const g = new Garden();
+  const cps = Array.from(text);
+  g.cps = cps;
+  let t = 0.5;
+  g.plants = cps.map((ch) => {
+    const pl = g.plant(ch, t);
+    t += /[\s.,!?;:]/.test(ch) ? 0.32 : 0.13;
+    return pl;
+  });
+  g.place(true);
+  g.duration = t + GROW + BLOOM + 1.2;
+  return g;
+}
+
+// Sanitises garden text: printable characters and up to five line breaks.
+export function cleanGarden(text) {
+  let s = str(text, GARDEN_MAX, true).replace(/\n{2,}/g, "\n");
+  let lines = 0;
+  s = s.replace(/\n/g, () => (++lines > 5 ? " " : "\n"));
+  return s;
+}
+
+export function encodeGarden({ text, palette }) {
+  return pack([1, text, palette]);
+}
+
+export function gardenFromHash(hash) {
+  const m = /^#g=([A-Za-z0-9_-]+)$/.exec(hash || "");
+  if (!m) return null;
+  const arr = unpack(m[1], 1200);
+  if (!arr) return null;
+  const text = cleanGarden(arr[1]);
+  if (!text.trim()) return null;
+  return { text, palette: pick(arr[2], PALETTES, "dusk") };
+}

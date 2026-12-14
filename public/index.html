@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>glyphbloom · a bouquet made of letters</title>
+<meta name="description" content="Build a bouquet of lilies out of letters, add a note, and send it as a link. It blooms when they open it.">
+<meta name="theme-color" content="#0e0b0d">
+<meta name="author" content="Bissbert">
+<meta property="og:title" content="glyphbloom">
+<meta property="og:description" content="Someone sent you flowers made of letters. Open to watch them bloom.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://flowers.moor-security.ch/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/app.css">
+<script type="module" src="/js/app.js"></script>
+</head>
+<body class="build">
+<main class="stage">
+  <canvas id="stage" role="img" aria-label="A bouquet of flowers drawn with text characters"></canvas>
+  <div class="viewer-bar">
+    <button type="button" id="replay" class="ghost">replay</button>
+    <a href="/" class="ghost" id="make-own">make your own</a>
+  </div>
+  <p class="sr-only" id="note-text" aria-live="polite"></p>
+</main>
+
+<aside class="panel" aria-label="Bouquet settings">
+  <header class="brand">
+    <h1>glyphbloom</h1>
+    <p>a bouquet made of letters. write a note, send the link, it blooms when they open it.</p>
+  </header>
+
+  <section>
+    <h2>note</h2>
+    <label class="field"><span>for</span><input id="to" maxlength="40" autocomplete="off" placeholder="their name"></label>
+    <label class="field"><span>note</span><textarea id="msg" maxlength="180" rows="3" placeholder="a few words"></textarea></label>
+    <label class="field"><span>from</span><input id="from" maxlength="40" autocomplete="off" placeholder="you"></label>
+  </section>
+
+  <section>
+    <h2>flowers</h2>
+    <div class="steppers">
+      <div class="stepper" data-key="lily"><span>lilies</span><button type="button" data-d="-1" aria-label="fewer lilies">−</button><output>0</output><button type="button" data-d="1" aria-label="more lilies">+</button></div>
+      <div class="stepper" data-key="tulip"><span>tulips</span><button type="button" data-d="-1" aria-label="fewer tulips">−</button><output>0</output><button type="button" data-d="1" aria-label="more tulips">+</button></div>
+      <div class="stepper" data-key="daisy"><span>daisies</span><button type="button" data-d="-1" aria-label="fewer daisies">−</button><output>0</output><button type="button" data-d="1" aria-label="more daisies">+</button></div>
+      <div class="stepper" data-key="gyp"><span>baby's breath</span><button type="button" data-d="-1" aria-label="less baby's breath">−</button><output>0</output><button type="button" data-d="1" aria-label="more baby's breath">+</button></div>
+    </div>
+    <button type="button" id="shuffle" class="ghost">rearrange</button>
+  </section>
+
+  <section>
+    <h2>look</h2>
+    <div class="chips" id="palettes" role="radiogroup" aria-label="colours"></div>
+    <div class="chips" id="papers" role="radiogroup" aria-label="wrapping paper"></div>
+    <div class="chips" id="glyphs" role="radiogroup" aria-label="characters"></div>
+    <label class="field range"><span>density</span><input type="range" id="density" min="7" max="18" step="1"></label>
+    <label class="check"><input type="checkbox" id="spin"> <span>turn slowly</span></label>
+  </section>
+
+  <section class="share">
+    <h2>send</h2>
+    <button type="button" id="copy" class="primary">copy gift link</button>
+    <a id="preview" class="ghost" target="_blank" rel="noopener">open as they will see it</a>
+    <div class="row">
+      <button type="button" id="gif" class="ghost">save gif</button>
+      <button type="button" id="video" class="ghost">save video</button>
+    </div>
+    <div class="progress" hidden><div></div></div>
+    <p class="status" id="status" role="status"></p>
+  </section>
+
+  <footer>
+    <a href="/garden.html">or type a garden →</a>
+    <span>by Bissbert</span>
+  </footer>
+</aside>
+</body>
+</html>

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>glyphbloom · a garden of letters</title>
+<meta name="description" content="Every letter you write grows a flower drawn with that letter. Send the garden as a link.">
+<meta name="theme-color" content="#0e0b0d">
+<meta name="author" content="Bissbert">
+<meta property="og:title" content="glyphbloom garden">
+<meta property="og:description" content="A garden grown from someone's words. Open to watch it grow.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://flowers.moor-security.ch/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/app.css">
+<script type="module" src="/js/garden-app.js"></script>
+</head>
+<body class="build garden">
+<main class="stage">
+  <canvas id="stage" role="img" aria-label="A garden of flowers, each drawn with one letter of the text"></canvas>
+  <div class="viewer-bar">
+    <button type="button" id="replay" class="ghost">replay</button>
+    <a href="/garden.html" class="ghost">grow your own</a>
+  </div>
+  <p class="sr-only" id="garden-said" aria-live="polite"></p>
+</main>
+
+<aside class="panel" aria-label="Garden settings">
+  <header class="brand">
+    <h1>glyphbloom garden</h1>
+    <p>each letter grows a flower made of itself. erase one and it wilts. a new line plants a new row.</p>
+  </header>
+
+  <section>
+    <h2>write</h2>
+    <label class="sr-only" for="words">garden text</label>
+    <textarea id="words" class="words" rows="4" maxlength="400" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="start typing…"></textarea>
+    <p class="hint"><span id="count">0</span> / 160</p>
+  </section>
+
+  <section>
+    <h2>look</h2>
+    <div class="chips" id="palettes" role="radiogroup" aria-label="colours"></div>
+    <label class="field range"><span>density</span><input type="range" id="density" min="7" max="18" step="1" value="11"></label>
+  </section>
+
+  <section class="share">
+    <h2>send</h2>
+    <button type="button" id="copy" class="primary">copy garden link</button>
+    <button type="button" id="gather" class="ghost">gather into a bouquet</button>
+    <div class="row">
+      <button type="button" id="gif" class="ghost">save gif</button>
+      <button type="button" id="video" class="ghost">save video</button>
+    </div>
+    <div class="progress" hidden><div></div></div>
+    <p class="status" id="status" role="status"></p>
+  </section>
+
+  <footer>
+    <a href="/">← make a bouquet</a>
+    <span>by Bissbert</span>
+  </footer>
+</aside>
+</body>
+</html>

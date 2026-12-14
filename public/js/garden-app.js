@@ -1,0 +1,200 @@
+import { Stage } from "./stage.js";
+import { Garden, replayGarden, cleanGarden, encodeGarden, gardenFromHash, GARDEN_MAX } from "./garden.js";
+import { PALETTES, colours } from "./palettes.js";
+import { exportGif, exportVideo, videoType, saveOrShare } from "./export.js";
+
+const $ = (id) => document.getElementById(id);
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+
+const gifted = gardenFromHash(location.hash);
+const viewing = !!gifted;
+if (viewing) document.body.classList.replace("build", "view");
+let palette = gifted?.palette || "dusk";
+let density = 11;
+
+const stage = new Stage($("stage"));
+let garden = viewing ? replayGarden(gifted.text) : new Garden();
+let t0 = performance.now();
+let last = t0;
+
+function applyColours() {
+  stage.setColours(colours(palette, "none"));
+  document.querySelector('meta[name="theme-color"]').content = PALETTES[palette].bg;
+  document.body.style.background = PALETTES[palette].bg;
+}
+let bump = 0, slow = 0, warm = 0;
+const relayout = () => stage.resize(Math.min(18, density + bump));
+function pace(ms) {
+  slow = slow * 0.92 + ms * 0.08;
+  if (++warm > 40 && slow > 26 && density + bump < 18) {
+    bump++;
+    warm = 0;
+    relayout();
+  }
+}
+
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  let t = (now - t0) / 1000;
+  const a = performance.now();
+  if (viewing) {
+    if (reduced.matches) t = garden.duration;
+    garden.paint(stage, t, { still: reduced.matches });
+  } else {
+    garden.step(dt, t);
+    garden.paint(stage, t, {
+      still: reduced.matches,
+      caption: garden.cps.length ? "" : "type in the box to plant letters",
+    });
+  }
+  pace(performance.now() - a);
+  requestAnimationFrame(frame);
+}
+
+applyColours();
+relayout();
+new ResizeObserver(relayout).observe($("stage"));
+document.fonts?.ready.then(relayout);
+requestAnimationFrame(frame);
+
+if (viewing) {
+  $("garden-said").textContent = gifted.text;
+  $("replay").addEventListener("click", () => (t0 = performance.now()));
+  window.addEventListener("hashchange", () => location.reload());
+} else {
+  setupBuilder();
+}
+
+function setupBuilder() {
+  const status = (s) => ($("status").textContent = s);
+  const words = $("words");
+  const now = () => (performance.now() - t0) / 1000;
+
+  const update = () => {
+    let text = cleanGarden(words.value);
+    if (Array.from(words.value).length > GARDEN_MAX) words.value = text;
+    garden.setText(text, now());
+    if (reduced.matches) {
+      for (const pl of garden.plants) if (pl) pl.born = Math.min(pl.born, now() - 10);
+      garden.dying = [];
+    }
+    $("count").textContent = Array.from(text).length;
+  };
+  words.addEventListener("input", (e) => { if (!e.isComposing) update(); });
+  words.addEventListener("compositionend", update);
+  $("stage").addEventListener("click", () => words.focus());
+  if (matchMedia("(pointer: fine)").matches) words.focus();
+
+  const box = $("palettes");
+  for (const [k, o] of Object.entries(PALETTES)) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip";
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", String(k === palette));
+    const i = document.createElement("i");
+    i.style.background = o.petal;
+    b.append(i, o.label);
+    b.addEventListener("click", () => {
+      palette = k;
+      box.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-checked", String(c === b)));
+      applyColours();
+    });
+    box.append(b);
+  }
+
+  const dens = $("density");
+  dens.addEventListener("input", () => {
+    density = Math.max(7, Math.min(18, Number(dens.value) || 11));
+    bump = 0;
+    relayout();
+  });
+
+  const text = () => cleanGarden(words.value);
+  const need = () => {
+    if (text().trim()) return true;
+    status("write something first.");
+    words.focus();
+    return false;
+  };
+
+  $("copy").addEventListener("click", async () => {
+    if (!need()) return;
+    const url = `${location.origin}/garden.html#g=${encodeGarden({ text: text(), palette })}`;
+    try {
+      if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+        await navigator.share({ title: "a garden for you", url });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      status("link copied. the words travel inside it, so share it only with them.");
+    } catch (e) {
+      if (e.name !== "AbortError") status(url);
+    }
+  });
+
+  $("gather").addEventListener("click", () => {
+    if (!need()) return;
+    // at most nine heads, in the garden's proportions
+    const n = garden.tally();
+    const heads = n.lily + n.tulip + n.daisy;
+    const k = heads > 9 ? 9 / heads : 1;
+    const gift = {
+      lily: Math.round(n.lily * k), tulip: Math.round(n.tulip * k), daisy: Math.round(n.daisy * k),
+      gyp: Math.min(8, Math.max(3, n.gyp)), msg: text(), palette,
+    };
+    try { sessionStorage.setItem("garden-gather", JSON.stringify(gift)); } catch { /* private mode */ }
+    location.href = "/";
+  });
+
+  const bar = document.querySelector(".progress");
+  const busy = (on) => {
+    $("gif").disabled = $("video").disabled = on;
+    bar.hidden = !on;
+    bar.firstElementChild.style.width = "0";
+  };
+  const progress = (p) => (bar.firstElementChild.style.width = `${Math.round(p * 100)}%`);
+  const clip = () => {
+    const g = replayGarden(text());
+    return { g, seconds: Math.min(16, g.duration + 1) };
+  };
+
+  $("gif").addEventListener("click", async () => {
+    if (!need()) return;
+    busy(true);
+    status("drawing the gif…");
+    const { g, seconds } = clip();
+    try {
+      const blob = await exportGif({
+        paint: (s, t) => g.paint(s, t), colours: colours(palette, "none"),
+        fontPx: 8, width: 600, height: 480, seconds, fps: 12, onProgress: progress,
+      });
+      await saveOrShare(blob, "letter-garden.gif");
+      status(`gif ready, ${(blob.size / 1e6).toFixed(1)} MB.`);
+    } catch (e) {
+      status(`could not make the gif: ${e.message}`);
+    }
+    busy(false);
+  });
+
+  if (!videoType()) $("video").hidden = true;
+  $("video").addEventListener("click", async () => {
+    if (!need()) return;
+    busy(true);
+    const { g, seconds } = clip();
+    status(`recording, about ${Math.round(seconds)} seconds…`);
+    try {
+      const blob = await exportVideo({
+        paint: (s, t) => g.paint(s, t), colours: colours(palette, "none"),
+        fontPx: 15, width: 1080, height: 1350, seconds, onProgress: progress,
+      });
+      const ext = blob.type.includes("mp4") ? "mp4" : "webm";
+      await saveOrShare(blob, `letter-garden.${ext}`);
+      status(ext === "mp4" ? "video ready." : "video ready (webm). for instagram, save the gif or use safari.");
+    } catch (e) {
+      status(`could not record: ${e.message}`);
+    }
+    busy(false);
+  });
+}

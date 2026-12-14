@@ -1,0 +1,227 @@
+import { Stage } from "./stage.js";
+import { buildBouquet, paintBouquet } from "./bouquet.js";
+import { DEFAULTS, sanitise, encode, fromHash } from "./config.js";
+import { PALETTES, PAPERS, colours } from "./palettes.js";
+import { exportGif, exportVideo, videoType, saveOrShare } from "./export.js";
+
+const $ = (id) => document.getElementById(id);
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+
+const gifted = fromHash(location.hash);
+let cfg = gifted || sanitise({ ...DEFAULTS, seed: 1 + Math.floor(Math.random() * 99999) });
+const viewing = !!gifted;
+if (viewing) document.body.classList.replace("build", "view");
+
+const stage = new Stage($("stage"));
+let scene = buildBouquet(cfg);
+let t0 = performance.now();
+
+function applyColours() {
+  stage.setColours(colours(cfg.palette, cfg.paper));
+  document.querySelector('meta[name="theme-color"]').content = PALETTES[cfg.palette].bg;
+  document.body.style.background = PALETTES[cfg.palette].bg;
+}
+
+// Coarsens the live view a step at a time if frames are slow on this device.
+let bump = 0, slow = 0, warm = 0;
+function relayout() {
+  stage.resize(Math.min(18, cfg.density + bump));
+}
+function pace(ms) {
+  slow = slow * 0.92 + ms * 0.08;
+  if (++warm > 40 && slow > 26 && cfg.density + bump < 18) {
+    bump++;
+    warm = 0;
+    relayout();
+  }
+}
+
+function restart() {
+  t0 = performance.now();
+}
+
+function frame(now) {
+  const still = reduced.matches;
+  const t = still ? 30 : (now - t0) / 1000;
+  const a = performance.now();
+  paintBouquet(stage, scene, t, still);
+  pace(performance.now() - a);
+  requestAnimationFrame(frame);
+}
+
+applyColours();
+relayout();
+new ResizeObserver(relayout).observe($("stage"));
+document.fonts?.ready.then(relayout);
+requestAnimationFrame(frame);
+$("note-text").textContent = [cfg.to && `For ${cfg.to}.`, cfg.msg, cfg.from && `From ${cfg.from}.`].filter(Boolean).join(" ");
+
+$("replay").addEventListener("click", restart);
+window.addEventListener("hashchange", () => location.reload());
+
+if (!viewing) setupBuilder();
+
+function setupBuilder() {
+  const status = (s) => ($("status").textContent = s);
+  const sync = () => {
+    $("preview").href = `/#b=${encode(cfg)}`;
+    history.replaceState(null, "", "/");
+  };
+
+  for (const id of ["to", "msg", "from"]) {
+    const el = $(id);
+    el.value = cfg[id];
+    el.addEventListener("input", () => {
+      cfg = sanitise({ ...cfg, [id]: el.value });
+      scene.cfg = cfg;
+      $("note-text").textContent = "";
+      sync();
+    });
+  }
+
+  document.querySelectorAll(".stepper").forEach((s) => {
+    const key = s.dataset.key;
+    const out = s.querySelector("output");
+    out.value = cfg[key];
+    s.addEventListener("click", (e) => {
+      const d = Number(e.target.dataset?.d);
+      if (!d) return;
+      cfg = sanitise({ ...cfg, [key]: cfg[key] + d });
+      document.querySelectorAll(".stepper").forEach((x) => (x.querySelector("output").value = cfg[x.dataset.key]));
+      scene = buildBouquet(cfg);
+      restart();
+      sync();
+    });
+  });
+
+  $("shuffle").addEventListener("click", () => {
+    cfg = sanitise({ ...cfg, seed: 1 + Math.floor(Math.random() * 99999) });
+    scene = buildBouquet(cfg);
+    restart();
+    sync();
+  });
+
+  const chips = (el, options, key, swatch) => {
+    el.replaceChildren();
+    for (const [k, o] of Object.entries(options)) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip";
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(cfg[key] === k));
+      if (swatch) {
+        const i = document.createElement("i");
+        i.style.background = swatch(o);
+        b.append(i);
+      }
+      b.append(o.label);
+      b.addEventListener("click", () => {
+        cfg = sanitise({ ...cfg, [key]: k });
+        el.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-checked", String(c === b)));
+        scene = buildBouquet(cfg);
+        applyColours();
+        sync();
+      });
+      el.append(b);
+    }
+  };
+  chips($("palettes"), PALETTES, "palette", (p) => p.petal);
+  chips($("papers"), PAPERS, "paper", (p) => p.wrap || "transparent");
+  chips($("glyphs"), {
+    classic: { label: ".:+#@" }, fine: { label: "fine" }, blocks: { label: "░▒▓" },
+    dots: { label: "·*o" }, name: { label: "their name" },
+  }, "glyphs");
+
+  const dens = $("density");
+  dens.value = cfg.density;
+  dens.addEventListener("input", () => {
+    cfg = sanitise({ ...cfg, density: Number(dens.value) });
+    bump = 0;
+    relayout();
+    sync();
+  });
+  const spin = $("spin");
+  spin.checked = cfg.spin;
+  spin.addEventListener("change", () => {
+    cfg = sanitise({ ...cfg, spin: spin.checked });
+    scene.cfg = cfg;
+    sync();
+  });
+
+  $("copy").addEventListener("click", async () => {
+    const url = `${location.origin}/#b=${encode(cfg)}`;
+    try {
+      if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+        await navigator.share({ title: "flowers for you", url });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      status("link copied. it carries your note, so share it only with them.");
+    } catch (e) {
+      if (e.name !== "AbortError") status(url);
+    }
+  });
+
+  const bar = document.querySelector(".progress");
+  const busy = (on) => {
+    $("gif").disabled = $("video").disabled = on;
+    bar.hidden = !on;
+    bar.firstElementChild.style.width = "0";
+  };
+  const progress = (p) => (bar.firstElementChild.style.width = `${Math.round(p * 100)}%`);
+  let cached = null;
+  const fileBase = () => `flowers${cfg.to ? "-for-" + cfg.to.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") : ""}`;
+
+  $("gif").addEventListener("click", async () => {
+    busy(true);
+    status("drawing the gif…");
+    cached = buildBouquet(cfg);
+    try {
+      const blob = await exportGif({
+        paint: (s, t) => paintBouquet(s, cached, t), colours: colours(cfg.palette, cfg.paper),
+        fontPx: 8, width: 480, height: 600, seconds: 9, fps: 12, onProgress: progress,
+      });
+      await saveOrShare(blob, `${fileBase()}.gif`);
+      status(`gif ready, ${(blob.size / 1e6).toFixed(1)} MB.`);
+    } catch (e) {
+      status(`could not make the gif: ${e.message}`);
+    }
+    busy(false);
+  });
+
+  const vt = videoType();
+  if (!vt) $("video").hidden = true;
+  $("video").addEventListener("click", async () => {
+    busy(true);
+    status("recording, about 10 seconds…");
+    cached = buildBouquet(cfg);
+    try {
+      const blob = await exportVideo({
+        paint: (s, t) => paintBouquet(s, cached, t), colours: colours(cfg.palette, cfg.paper),
+        fontPx: 15, width: 1080, height: 1350, seconds: 10, onProgress: progress,
+      });
+      const ext = blob.type.includes("mp4") ? "mp4" : "webm";
+      await saveOrShare(blob, `${fileBase()}.${ext}`);
+      status(ext === "mp4" ? "video ready." : "video ready (webm). for instagram, save the gif or use safari.");
+    } catch (e) {
+      status(`could not record: ${e.message}`);
+    }
+    busy(false);
+  });
+
+  // garden hand-off: /?from-garden prefill arrives via sessionStorage
+  try {
+    const g = JSON.parse(sessionStorage.getItem("garden-gather") || "null");
+    if (g) {
+      sessionStorage.removeItem("garden-gather");
+      cfg = sanitise({ ...cfg, ...g });
+      for (const id of ["to", "msg", "from"]) $(id).value = cfg[id];
+      document.querySelectorAll(".stepper").forEach((x) => (x.querySelector("output").value = cfg[x.dataset.key]));
+      scene = buildBouquet(cfg);
+      applyColours();
+      restart();
+    }
+  } catch { /* ignore */ }
+
+  sync();
+}
