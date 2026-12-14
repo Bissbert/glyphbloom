@@ -157,7 +157,7 @@ export class Garden {
     const g = stage.grid, v = stage.view;
     g.clear();
     const { rows, nRows } = this.lay;
-    const { pitch = 0.5, persp = 6, cover = false } = this.camera || {};
+    const { pitch = 0.5, persp = 6, cover = false, yaw = 0.08 } = this.camera || {};
     v.persp = persp;
     const target = this.frame(pitch, persp);
     // ease the framing so typing a long word does not jolt the view
@@ -168,7 +168,7 @@ export class Garden {
     if (cover) b = { x0: b.x0 + 0.6, x1: b.x1 - 0.6, y0: b.y0 + 0.5, y1: b.y1 - 0.45 };
     const top = cover ? 0 : 1, bottom = g.rows - (caption ? 3 : cover ? 0 : 1);
     stage.fit(b.x0, b.x1, b.y0, b.y1, top, bottom, cover);
-    v.setAngles(still ? 0 : Math.sin(t * 0.25) * 0.08, pitch);
+    v.setAngles(still ? 0 : Math.sin(t * 0.25) * yaw, pitch);
 
     // soil under each row
     for (let r = 0; r < nRows; r++) {
@@ -250,7 +250,7 @@ export function storyGarden(text, ratio = 16 / 9, sow = 6) {
   const letters = Array.from(text.replace(/\s+/g, "")).slice(0, GARDEN_MAX);
   const seq = letters.length ? letters : Array.from("flowers");
   const g = new Garden();
-  g.camera = { pitch: 0.62, persp: 40, cover: true };
+  g.camera = { pitch: 0.62, persp: 40, cover: true, yaw: 0 }; // the ground stays put
   const cols = 8;
   let nRows = 2;
   const lay = (r) => ({ pos: [], rows: new Array(r).fill(cols), nRows: r });

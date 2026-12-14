@@ -1,7 +1,7 @@
 import { Stage, scaleFor } from "./stage.js";
 import { Garden, WRAP_TALL, WRAP_WIDE, replayGarden, storyGarden, cleanGarden, encodeGarden, gardenFromHash, GARDEN_MAX } from "./garden.js";
 import { PALETTES, colours } from "./palettes.js";
-import { exportGif, exportVideo, exportStill, videoType, saveOrShare } from "./export.js";
+import { exportGif, exportVideo, exportStill, canVideo, saveOrShare } from "./export.js";
 import { STYLES, tiltOf } from "./style.js";
 
 const $ = (id) => document.getElementById(id);
@@ -49,9 +49,11 @@ function pace(ms) {
 }
 // while typing the letters keep their size; once typing pauses they settle
 let settle = 0;
+let exporting = false; // the live garden rests while an export paints
 const relayoutSoon = () => { clearTimeout(settle); settle = setTimeout(relayout, 450); };
 
 function frame(now) {
+  if (exporting) return requestAnimationFrame(frame);
   if (++tick % stride) return requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
@@ -188,6 +190,7 @@ function setupBuilder() {
   const busy = (on) => {
     $("gif").disabled = $("video").disabled = $("story").disabled = on;
     bar.hidden = !on;
+    exporting = on;
     bar.firstElementChild.style.width = "0";
   };
   const progress = (p) => (bar.firstElementChild.style.width = `${Math.round(p * 100)}%`);
@@ -236,8 +239,8 @@ function setupBuilder() {
       fontPx: density + 2, width: 1080, height: 1920, seconds, onProgress: progress,
     };
     try {
-      if (videoType()) {
-        status(`recording the story, about ${Math.round(seconds)} seconds…`);
+      if (canVideo()) {
+        status(`making the story, ${Math.round(seconds)} seconds long…`);
         const blob = await exportVideo(opts);
         const ext = blob.type.includes("mp4") ? "mp4" : "webm";
         await saveOrShare(blob, `letter-garden-story.${ext}`);
@@ -253,12 +256,12 @@ function setupBuilder() {
     busy(false);
   });
 
-  if (!videoType()) $("video").hidden = true;
+  if (!canVideo()) $("video").hidden = true;
   $("video").addEventListener("click", async () => {
     if (!need()) return;
     busy(true);
     const { g, seconds } = clip();
-    status(`recording, about ${Math.round(seconds)} seconds…`);
+    status(`making the video, ${Math.round(seconds)} seconds long…`);
     try {
       const blob = await exportVideo({
         like: stage, paint: (s, t) => g.paint(s, t), colours: colours(palette, "none"),

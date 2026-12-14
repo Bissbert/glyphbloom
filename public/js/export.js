@@ -53,7 +53,68 @@ export function videoType() {
   return types.find((t) => MediaRecorder.isTypeSupported(t)) || null;
 }
 
-export async function exportVideo({ paint, colours, fontPx, width, height, seconds, like, onProgress }) {
+// H.264 profiles to try, highest first; 1080x1920 needs level 4 or more.
+const AVC = ["avc1.640034", "avc1.640033", "avc1.640028", "avc1.4d0034", "avc1.4d0028", "avc1.42003e", "avc1.420034"];
+async function avcConfig(width, height, fps) {
+  if (typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") return null;
+  for (const codec of AVC) {
+    const c = { codec, width, height, bitrate: 10_000_000, framerate: fps, avc: { format: "avc" } };
+    try {
+      if ((await VideoEncoder.isConfigSupported(c)).supported) return c;
+    } catch { /* try the next */ }
+  }
+  return null;
+}
+
+export const canVideo = () => typeof VideoEncoder !== "undefined" || !!videoType();
+
+// Paints every frame at a fixed step and encodes it, so a slow device gives a
+// slower export but never a choppy video. Always mp4.
+async function encodeMp4(cfg, canvas, stage, paint, seconds, fps, onProgress) {
+  const { Muxer, ArrayBufferTarget } = await import("./vendor/mp4-muxer.mjs");
+  const muxer = new Muxer({
+    target: new ArrayBufferTarget(),
+    video: { codec: "avc", width: cfg.width, height: cfg.height, frameRate: fps },
+    fastStart: "in-memory",
+  });
+  let failed = null;
+  const enc = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: (e) => (failed = e) });
+  enc.configure(cfg);
+  const n = Math.max(1, Math.round(seconds * fps)), us = 1e6 / fps;
+  for (let i = 0; i < n; i++) {
+    if (failed) throw failed;
+    paint(stage, i / fps);
+    const f = new VideoFrame(canvas, { timestamp: Math.round(i * us), duration: Math.round(us) });
+    enc.encode(f, { keyFrame: i % (fps * 2) === 0 });
+    f.close();
+    onProgress?.((i + 1) / n);
+    while (enc.encodeQueueSize > 3) await tick();
+    if (i % 2) await tick();
+  }
+  await enc.flush();
+  enc.close();
+  if (failed) throw failed;
+  muxer.finalize();
+  return new Blob([muxer.target.buffer], { type: "video/mp4" });
+}
+
+export async function exportVideo({ paint, colours, fontPx, width, height, seconds, like, onProgress, fps = 30 }) {
+  const cfg = await avcConfig(width, height, fps);
+  if (cfg) {
+    const canvas = document.createElement("canvas");
+    const stage = new Stage(canvas, { width, height });
+    stage.setColours(colours);
+    match(stage, like, paint, fontPx);
+    try {
+      return await encodeMp4(cfg, canvas, stage, paint, seconds, fps, onProgress);
+    } catch (e) {
+      console.warn("encoder failed, recording instead", e);
+    }
+  }
+  return recordVideo({ paint, colours, fontPx, width, height, seconds, like, onProgress });
+}
+
+async function recordVideo({ paint, colours, fontPx, width, height, seconds, like, onProgress }) {
   const type = videoType();
   if (!type) throw new Error("This browser cannot record video. Try the GIF instead.");
   const canvas = document.createElement("canvas");

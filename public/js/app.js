@@ -3,7 +3,7 @@ import { buildBouquet, paintBouquet } from "./bouquet.js";
 import { DEFAULTS, sanitise, encode, fromHash } from "./config.js";
 import { PALETTES, PAPERS, colours } from "./palettes.js";
 import { STYLES } from "./style.js";
-import { exportGif, exportVideo, videoType, saveOrShare } from "./export.js";
+import { exportGif, exportVideo, canVideo, saveOrShare } from "./export.js";
 
 const $ = (id) => document.getElementById(id);
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -197,11 +197,10 @@ function setupBuilder() {
     busy(false);
   });
 
-  const vt = videoType();
-  if (!vt) $("video").hidden = true;
+  if (!canVideo()) $("video").hidden = true;
   $("video").addEventListener("click", async () => {
     busy(true);
-    status("recording, about 10 seconds…");
+    status("making the video…");
     cached = buildBouquet(cfg);
     try {
       const blob = await exportVideo({
