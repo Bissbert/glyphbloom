@@ -12,15 +12,7 @@ function match(stage, like, paint, fallback) {
   stage.setFree(like?.grid.free, like?.view.resK);
   stage.setTilt(like?.grid.tilt);
   let px = fallback;
-  if (like && like.view.scale > 0) {
-    const target = like.view.scale * (like.fontPx / (like.density || like.fontPx));
-    for (let i = 0; i < 3; i++) {
-      stage.resize(px);
-      paint(stage, 0);
-      if (!(stage.view.scale > 0)) break;
-      px = Math.max(3, Math.min(64, px * stage.view.scale / target));
-    }
-  }
+  if (like && like.target > 0) return stage.holdScale(like.target, (s) => paint(s, 0), px);
   stage.resize(px);
   return px;
 }

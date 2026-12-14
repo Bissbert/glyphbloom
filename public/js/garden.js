@@ -114,20 +114,34 @@ export class Garden {
     this.dying = this.dying.filter((pl) => t - pl.died < WILT + 0.4);
   }
 
+  // World box the finished garden is framed in.
+  frame(pitch = 0.5) {
+    const { rows, nRows } = this.lay;
+    const widest = Math.max(4, ...rows);
+    const halfW = (widest * DX) / 2 + 0.45;
+    const depth = (nRows - 1) * DZ;
+    return {
+      x0: -halfW, x1: halfW,
+      y0: GROUND - 0.25 - depth * 0.05,
+      y1: 1.1 + depth * Math.sin(pitch) * 0.95,
+    };
+  }
+
+  // Letters per world unit for a density: set by the garden alone, never by
+  // the screen. Small gardens match a bouquet; wide ones cap the letters across.
+  scaleAt(perUnit, aspect) {
+    const b = this.frame();
+    const across = Math.min(perUnit * aspect * (b.x1 - b.x0), perUnit * aspect * 2.5 * 1.9);
+    return across / ((b.x1 - b.x0) * aspect);
+  }
+
   // Draws the garden at time t onto a stage.
   paint(stage, t, { still = false, caption = "" } = {}) {
     const g = stage.grid, v = stage.view;
     g.clear();
     const { rows, nRows } = this.lay;
-    const widest = Math.max(4, ...rows);
     const pitch = 0.5;
-    const halfW = (widest * DX) / 2 + 0.45;
-    const depth = (nRows - 1) * DZ;
-    const target = {
-      x0: -halfW, x1: halfW,
-      y0: GROUND - 0.25 - depth * 0.05,
-      y1: 1.1 + depth * Math.sin(pitch) * 0.95,
-    };
+    const target = this.frame(pitch);
     // ease the framing so typing a long word does not jolt the view
     if (!this.box || still) this.box = { ...target };
     else for (const k in target) this.box[k] += (target[k] - this.box[k]) * 0.08;
@@ -215,8 +229,8 @@ export function cleanGarden(text) {
   return s;
 }
 
-export function encodeGarden({ text, palette, style }) {
-  return pack([1, text, palette, style]);
+export function encodeGarden({ text, palette, style, density }) {
+  return pack([1, text, palette, style, density]);
 }
 
 export function gardenFromHash(hash) {
@@ -226,5 +240,6 @@ export function gardenFromHash(hash) {
   if (!arr) return null;
   const text = cleanGarden(arr[1]);
   if (!text.trim()) return null;
-  return { text, palette: pick(arr[2], PALETTES, "dusk"), style: pick(arr[3], STYLES, "upright") };
+  return { text, palette: pick(arr[2], PALETTES, "dusk"), style: pick(arr[3], STYLES, "upright"),
+    density: Number.isInteger(arr[4]) ? Math.max(7, Math.min(18, arr[4])) : 11 };
 }

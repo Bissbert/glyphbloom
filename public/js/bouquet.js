@@ -220,33 +220,42 @@ export function paintBouquet(stage, sc, t, still = false) {
   stage.setTilt(tiltOf(cfg.style));
   const g = stage.grid, v = stage.view;
   g.clear();
-  const width = Math.max(12, Math.min(g.cols - 4, 52));
+  // The note is set in its own readable size, apart from the letter grid, so
+  // the bouquet keeps the same letters on every screen.
+  const tc = stage.textCell, W = stage.canvas.width, L = stage.layout;
+  const lh = tc.cellH * 1.25;
+  const width = Math.max(12, Math.min(Math.floor(W / tc.cellW) - 4, 52));
   const lines = cfg.msg ? wrap(cfg.msg, width) : [];
   const sign = cfg.from ? `— ${cfg.from}` : "";
-  const top = cfg.to ? 3 : 1;
-  const bottom = g.rows - (lines.length ? lines.length + 2 : 0) - (sign ? 2 : 0) - 1;
+  const topPx = (cfg.to ? 2.6 : 0.8) * lh;
+  const textPx = ((lines.length ? lines.length + 1.2 : 0) + (sign ? 1.6 : 0) + 0.8) * lh;
+  const top = Math.ceil((topPx - L.offY) / L.cellH);
+  const bottom = g.rows - Math.ceil((textPx - L.offY) / L.cellH);
   stage.fit(-1.25, 1.25, -1.12, 1.3, top, Math.max(top + 8, bottom));
   const yaw = cfg.spin && !still ? t * 0.32 : Math.sin(t * 0.35) * 0.22;
   v.setAngles(yaw, 0.3);
   renderBouquet(g, v, sc, t, { still });
   // text, typed out over time
   const tt = still ? 1e9 : t;
+  const texts = (stage.texts = []);
+  // typed text is padded to its full length so it stays put while it grows
+  const typed = (cps, n) => cps.slice(0, n).join("") + " ".repeat(Math.max(0, cps.length - n));
   if (cfg.to) {
-    const s = `for ${cfg.to}`;
+    const cps = Array.from(`for ${cfg.to}`);
     const n = Math.max(0, Math.floor((tt - 0.4) * 18));
-    g.text(Math.floor((g.cols - Array.from(s).length) / 2), 1, Array.from(s).slice(0, n).join(""), C.text);
+    texts.push({ str: typed(cps, n), x: W / 2, y: 0.8 * lh, colour: C.text });
   }
   let budget = Math.max(0, Math.floor((tt - 3) * 24));
-  let row = bottom + 1;
+  let y = L.offY + bottom * L.cellH + 0.4 * lh;
   for (const line of lines) {
     const cps = Array.from(line);
-    const shown = cps.slice(0, budget).join("");
+    texts.push({ str: typed(cps, Math.max(0, budget)), x: W / 2, y, colour: C.text });
     budget -= cps.length;
-    g.text(Math.floor((g.cols - cps.length) / 2), row++, shown, C.text);
+    y += lh;
   }
   if (sign && budget > 0) {
     const cps = Array.from(sign);
-    g.text(Math.floor((g.cols - cps.length) / 2), row + 1, cps.slice(0, budget).join(""), C.textDim);
+    texts.push({ str: typed(cps, budget), x: W / 2, y: y + 0.6 * lh, colour: C.textDim });
   }
   stage.draw(rampFor(cfg));
 }

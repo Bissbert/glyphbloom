@@ -1,5 +1,10 @@
 // A canvas that renders a scene into a character grid, sized to its box.
-import { Grid, View, measureCell, drawGrid, buildShades, MONO } from "./engine.js";
+import { Grid, View, measureCell, drawGrid, buildShades, MONO, LEVELS } from "./engine.js";
+
+// Letters per world unit at density d: the same on every screen, so a bouquet
+// made on a laptop looks the same on a phone, only smaller or larger.
+export const scaleFor = (d) => 264 / d;
+const TEXT_PX = 12; // notes and names stay this size (css px) to stay readable
 
 export class Stage {
   // canvas: element; fixed: optional {width, height} in device pixels (export)
@@ -11,7 +16,11 @@ export class Stage {
     this.view = new View();
     this.layout = { bg: "#000" };
     this.fontPx = 11;
-    this.density = 0; // density the user chose, when fontPx was coarsened for speed
+    this.density = 0; // density the user chose
+    this.target = 0; // letters per world unit the view is held at (0 = free)
+    this.maxDpr = 2.5; // lowered on slow devices instead of coarsening the letters
+    this.dpr = 1;
+    this.texts = []; // text lines drawn over the grid: {str, x, y, colour} in device px
   }
 
   // Free-glyph mode: letters become cards that turn and scale in 3D.
@@ -40,12 +49,14 @@ export class Stage {
       dpr = this.fixed.scale || 1;
     } else {
       const r = this.canvas.getBoundingClientRect();
-      dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      dpr = Math.min(window.devicePixelRatio || 1, this.maxDpr);
       w = Math.max(1, Math.round(r.width * dpr));
       h = Math.max(1, Math.round(r.height * dpr));
     }
     if (this.canvas.width !== w) this.canvas.width = w;
     if (this.canvas.height !== h) this.canvas.height = h;
+    this.dpr = dpr;
+    this.textCell = measureCell(TEXT_PX * dpr, MONO);
     const cell = measureCell(fontPx * dpr, MONO);
     const cols = Math.max(10, Math.floor(w / cell.cellW));
     const rows = Math.max(10, Math.floor(h / cell.cellH));
@@ -72,5 +83,32 @@ export class Stage {
   // spell: letters follow each curve in order instead of by brightness
   draw(ramp, spell = false) {
     drawGrid(this.ctx, this.grid, this.layout, this.shades, ramp, spell);
+    if (!this.texts.length) return;
+    const ctx = this.ctx;
+    ctx.font = this.textCell.font;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    for (const t of this.texts) {
+      ctx.fillStyle = this.shades.css[t.colour][LEVELS - 1];
+      ctx.fillText(t.str, t.x, t.y);
+    }
+    ctx.textAlign = "start";
+  }
+
+  // Picks the font size that holds the view at `target` letters per world
+  // unit. paint(stage) lays out one frame (which calls fit()).
+  holdScale(target, paint, guess = this.fontPx) {
+    this.target = target;
+    let px = guess;
+    for (let i = 0; i < 4; i++) {
+      this.resize(px);
+      paint(this);
+      if (!(this.view.scale > 0)) break;
+      const next = Math.max(2.5, Math.min(64, px * this.view.scale / target));
+      if (Math.abs(next - px) < 0.02) break;
+      px = next;
+    }
+    this.resize(px);
+    return px;
   }
 }

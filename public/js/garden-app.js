@@ -1,4 +1,4 @@
-import { Stage } from "./stage.js";
+import { Stage, scaleFor } from "./stage.js";
 import { Garden, replayGarden, cleanGarden, encodeGarden, gardenFromHash, GARDEN_MAX } from "./garden.js";
 import { PALETTES, colours } from "./palettes.js";
 import { exportGif, exportVideo, videoType, saveOrShare } from "./export.js";
@@ -11,7 +11,7 @@ const gifted = gardenFromHash(location.hash);
 const viewing = !!gifted;
 if (viewing) document.body.classList.replace("build", "view");
 let palette = gifted?.palette || "dusk";
-let density = 11;
+let density = gifted?.density || 11;
 
 const stage = new Stage($("stage"));
 let style = gifted?.style || "upright";
@@ -25,19 +25,26 @@ function applyColours() {
   document.querySelector('meta[name="theme-color"]').content = PALETTES[palette].bg;
   document.body.style.background = PALETTES[palette].bg;
 }
-let bump = 0, slow = 0, warm = 0;
+// The view holds the letters per world unit the garden asks for at this
+// density, so a shared garden looks the same on every screen. Slow devices
+// drop canvas resolution instead of letters.
+let slow = 0, warm = 0;
 const relayout = () => {
   stage.density = density;
-  stage.resize(Math.min(18, density + bump));
+  const paint = (s) => garden.paint(s, garden.duration ?? 30, { still: true });
+  stage.holdScale(garden.scaleAt(scaleFor(density), stage.view.aspect), paint);
 };
 function pace(ms) {
   slow = slow * 0.92 + ms * 0.08;
-  if (++warm > 40 && slow > 26 && density + bump < 18) {
-    bump++;
+  if (++warm > 40 && slow > 26 && stage.maxDpr > 1) {
+    stage.maxDpr = Math.max(1, stage.maxDpr - 0.5);
     warm = 0;
     relayout();
   }
 }
+// while typing the letters keep their size; once typing pauses they settle
+let settle = 0;
+const relayoutSoon = () => { clearTimeout(settle); settle = setTimeout(relayout, 450); };
 
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
@@ -86,6 +93,7 @@ function setupBuilder() {
       garden.dying = [];
     }
     $("count").textContent = Array.from(text).length;
+    relayoutSoon();
   };
   words.addEventListener("input", (e) => { if (!e.isComposing) update(); });
   words.addEventListener("compositionend", update);
@@ -127,9 +135,9 @@ function setupBuilder() {
   }
 
   const dens = $("density");
+  dens.value = density;
   dens.addEventListener("input", () => {
     density = Math.max(7, Math.min(18, Number(dens.value) || 11));
-    bump = 0;
     relayout();
   });
 
@@ -143,7 +151,7 @@ function setupBuilder() {
 
   $("copy").addEventListener("click", async () => {
     if (!need()) return;
-    const url = `${location.origin}/garden#g=${encodeGarden({ text: text(), palette, style })}`;
+    const url = `${location.origin}/garden#g=${encodeGarden({ text: text(), palette, style, density })}`;
     try {
       if (navigator.share && matchMedia("(pointer: coarse)").matches) {
         await navigator.share({ title: "a garden for you", url });
@@ -164,7 +172,7 @@ function setupBuilder() {
     const k = heads > 9 ? 9 / heads : 1;
     const gift = {
       lily: Math.round(n.lily * k), tulip: Math.round(n.tulip * k), daisy: Math.round(n.daisy * k),
-      gyp: Math.min(8, Math.max(3, n.gyp)), msg: text(), palette, style,
+      gyp: Math.min(8, Math.max(3, n.gyp)), msg: text(), palette, style, density,
     };
     try { sessionStorage.setItem("garden-gather", JSON.stringify(gift)); } catch { /* private mode */ }
     location.href = "/";

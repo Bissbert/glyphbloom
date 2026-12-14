@@ -1,4 +1,4 @@
-import { Stage } from "./stage.js";
+import { Stage, scaleFor } from "./stage.js";
 import { buildBouquet, paintBouquet } from "./bouquet.js";
 import { DEFAULTS, sanitise, encode, fromHash } from "./config.js";
 import { PALETTES, PAPERS, colours } from "./palettes.js";
@@ -23,16 +23,17 @@ function applyColours() {
   document.body.style.background = PALETTES[cfg.palette].bg;
 }
 
-// Coarsens the live view a step at a time if frames are slow on this device.
-let bump = 0, slow = 0, warm = 0;
+// The view holds the chosen density (letters per bouquet) on every screen.
+// Slow devices drop canvas resolution instead, which keeps the same letters.
+let slow = 0, warm = 0;
 function relayout() {
   stage.density = cfg.density;
-  stage.resize(Math.min(18, cfg.density + bump));
+  stage.holdScale(scaleFor(cfg.density), (s) => paintBouquet(s, scene, 0, true));
 }
 function pace(ms) {
   slow = slow * 0.92 + ms * 0.08;
-  if (++warm > 40 && slow > 26 && cfg.density + bump < 18) {
-    bump++;
+  if (++warm > 40 && slow > 26 && stage.maxDpr > 1) {
+    stage.maxDpr = Math.max(1, stage.maxDpr - 0.5);
     warm = 0;
     relayout();
   }
@@ -47,6 +48,8 @@ function frame(now) {
   const t = still ? 30 : (now - t0) / 1000;
   const a = performance.now();
   paintBouquet(stage, scene, t, still);
+  // a longer note or a new name takes rows: find the font size again
+  if (Math.abs(stage.view.scale / stage.target - 1) > 0.03 && stage.fontPx > 2.6 && stage.fontPx < 63) relayout();
   pace(performance.now() - a);
   requestAnimationFrame(frame);
 }
@@ -139,7 +142,6 @@ function setupBuilder() {
   dens.value = cfg.density;
   dens.addEventListener("input", () => {
     cfg = sanitise({ ...cfg, density: Number(dens.value) });
-    bump = 0;
     relayout();
     sync();
   });
