@@ -27,7 +27,8 @@ export function frame(ox, oy, oz, dx, dy, dz, roll, s) {
 }
 
 // Splat a point given in local coordinates.
-function put(g, v, lx, ly, lz, nx, ny, nz, colour, back, glyph) {
+// t: optional local tangent (the letter's up axis in free-glyph mode).
+function put(g, v, lx, ly, lz, nx, ny, nz, colour, back, glyph, tx = 0, ty = 0, tz = 0) {
   const s = F.s;
   splat(g, v,
     F.ox + (lx * F.bx + ly * F.ax + lz * F.cx) * s,
@@ -36,7 +37,10 @@ function put(g, v, lx, ly, lz, nx, ny, nz, colour, back, glyph) {
     nx * F.bx + ny * F.ax + nz * F.cx,
     nx * F.by + ny * F.ay + nz * F.cy,
     nx * F.bz + ny * F.az + nz * F.cz,
-    colour, back, glyph);
+    colour, back, glyph, 1,
+    tx * F.bx + ty * F.ax + tz * F.cx,
+    tx * F.by + ty * F.ay + tz * F.cy,
+    tx * F.bz + ty * F.az + tz * F.cz);
 }
 
 // Local line from p0 to p1 using direction glyphs (or a fixed glyph).
@@ -51,7 +55,7 @@ function localLine(g, v, x0, y0, z0, x1, y1, z1, colour, glyph) {
   const gl = glyph || lineGlyph(v, wx, wy, wz);
   for (let i = 0; i <= n; i++) {
     const t = i / n;
-    put(g, v, x0 + dx * t, y0 + dy * t, z0 + dz * t, 0, 0, 0, colour, 0, gl);
+    put(g, v, x0 + dx * t, y0 + dy * t, z0 + dz * t, 0, 0, 0, colour, 0, gl, dx, dy, dz);
   }
 }
 
@@ -64,7 +68,7 @@ export function worldLine(g, v, pts, colour) {
     const gl = lineGlyph(v, dx, dy, dz);
     for (let k = 0; k < n; k++) {
       const t = k / n;
-      splat(g, v, x0 + dx * t, y0 + dy * t, z0 + dz * t, 0, 0, 0, colour, 0, gl);
+      splat(g, v, x0 + dx * t, y0 + dy * t, z0 + dz * t, 0, 0, 0, colour, 0, gl, 1, dx, dy, dz);
     }
   }
 }
@@ -79,6 +83,7 @@ function petal(g, v, o) {
   let r = r0, y = 0;
   const du = 1 / nu;
   for (let j = 0; j <= nu; j++) {
+    g.tag = j;
     const u = j * du;
     const al = a0 + curl * u * u;
     const sa = Math.sin(al), ca = Math.cos(al);
@@ -95,7 +100,8 @@ function petal(g, v, o) {
       const slope = 2 * cup * vv;
       const nx = Nr * cp + slope * sp, nz = Nr * sp - slope * cp;
       const col = o.colourAt(u, vv, j, k);
-      put(g, v, lx, py, lz, nx, Ny, nz, col, o.back || col, glyph);
+      // tangent along the centre line, towards the tip
+      put(g, v, lx, py, lz, nx, Ny, nz, col, o.back || col, glyph, sa * cp, ca, sa * sp);
     }
   }
 }

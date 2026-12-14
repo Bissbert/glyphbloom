@@ -23,8 +23,22 @@ export class Grid {
     this.lum = new Float32Array(n);
     this.depth = new Float32Array(n);
     this.order = new Uint32Array(n);
+    if (!this.pcap) this.grow(4096);
+  }
+  // Free-glyph buffers: one entry per letter card.
+  grow(cap) {
+    const mk = { px: Float32Array, py: Float32Array, pz: Float32Array, pa: Float32Array, pb: Float32Array,
+      pc: Float32Array, pd: Float32Array, plum: Float32Array, pseq: Uint16Array, pcol: Uint16Array, pgl: Uint16Array, pord: Uint32Array };
+    for (const k in mk) {
+      const n = new mk[k](cap);
+      if (this[k]) n.set(this[k]);
+      this[k] = n;
+    }
+    this.pcap = cap;
   }
   clear() {
+    this.np = 0;
+    this.tag = 0; // sequence number for the next cards (letters spelled along a curve)
     this.colour.fill(0);
     this.glyph.fill(0);
     this.depth.fill(-1e9);
@@ -58,6 +72,8 @@ export class View {
   constructor() {
     this.cx = 0; this.cy = 0; this.scale = 10; this.aspect = 2;
     this.persp = 6;
+    this.resK = 1; // < 1 samples more coarsely (free-glyph mode)
+    this.card = 1.3; // letter card height, in sample spacings
     this.setAngles(0, 0.18);
   }
   setAngles(yaw, pitch) {
@@ -67,33 +83,42 @@ export class View {
   }
   // Cells per world unit along x, used to choose sample density.
   get res() {
-    return this.scale * this.aspect * 1.35;
+    return this.scale * this.aspect * 1.35 * this.resK;
   }
 }
 
 // Writes one surface sample. n = world normal (any length; 0 for flat).
 // Returns nothing; all state goes into the grid.
-export function splat(grid, v, x, y, z, nx, ny, nz, colour, back, glyph, dim = 1) {
+// t = optional world tangent: in free-glyph mode the letter's up axis follows it.
+export function splat(grid, v, x, y, z, nx, ny, nz, colour, back, glyph, dim = 1, tx = 0, ty = 0, tz = 0) {
   const x1 = x * v.cyw + z * v.syw;
   const z1 = -x * v.syw + z * v.cyw;
   const y2 = y * v.cpt - z1 * v.spt;
   const z2 = y * v.spt + z1 * v.cpt;
   const k = v.persp / (v.persp - z2);
-  const col = (v.cx + x1 * k * v.scale * v.aspect + 0.5) | 0;
-  const row = (v.cy - y2 * k * v.scale + 0.5) | 0;
-  if (col < 0 || row < 0 || col >= grid.cols || row >= grid.rows) return;
-  const i = row * grid.cols + col;
-  if (z2 <= grid.depth[i]) return;
+  const fc = v.cx + x1 * k * v.scale * v.aspect;
+  const fr = v.cy - y2 * k * v.scale;
+  let i = 0;
+  if (grid.free) {
+    if (fc < -6 || fr < -6 || fc > grid.cols + 6 || fr > grid.rows + 6) return;
+  } else {
+    const col = (fc + 0.5) | 0, row = (fr + 0.5) | 0;
+    if (col < 0 || row < 0 || col >= grid.cols || row >= grid.rows) return;
+    i = row * grid.cols + col;
+    if (z2 <= grid.depth[i]) return;
+  }
   let lum;
   let c = colour;
+  // view-space normal (towards the camera), 0 when the sample has none
+  let nx2 = 0, ny2 = 0, nz2 = 0;
   if (nx === 0 && ny === 0 && nz === 0) {
     lum = 0.78;
   } else {
     const n1x = nx * v.cyw + nz * v.syw;
     const n1z = -nx * v.syw + nz * v.cyw;
-    let ny2 = ny * v.cpt - n1z * v.spt;
-    let nz2 = ny * v.spt + n1z * v.cpt;
-    let nx2 = n1x;
+    ny2 = ny * v.cpt - n1z * v.spt;
+    nz2 = ny * v.spt + n1z * v.cpt;
+    nx2 = n1x;
     const len = Math.hypot(nx2, ny2, nz2) || 1;
     nx2 /= len; ny2 /= len; nz2 /= len;
     if (nz2 < 0) {
@@ -105,10 +130,54 @@ export function splat(grid, v, x, y, z, nx, ny, nz, colour, back, glyph, dim = 1
     if (lum > 1) lum = 1;
   }
   lum *= dim;
+  if (grid.free) {
+    card(grid, v, fc, fr, z2, k, nx2, ny2, nz2, tx, ty, tz, c, lum, glyph || 0);
+    return;
+  }
   grid.depth[i] = z2;
   grid.colour[i] = c;
   grid.lum[i] = lum;
   grid.glyph[i] = glyph || 0;
+}
+
+// Adds one letter card. The card lies in the surface: its up axis is the
+// tangent, its right axis is tangent x normal, both projected to the screen.
+function card(grid, v, fc, fr, z2, k, nx, ny, nz, tx, ty, tz, colour, lum, glyph) {
+  if (grid.np >= grid.pcap) grid.grow(grid.pcap * 2);
+  // tangent into view space
+  let ux = tx * v.cyw + tz * v.syw;
+  const u1z = -tx * v.syw + tz * v.cyw;
+  let uy = ty * v.cpt - u1z * v.spt;
+  let uz = ty * v.spt + u1z * v.cpt;
+  if (nx === 0 && ny === 0 && nz === 0) { nz = 1; } // no normal: face the camera
+  // make the tangent lie in the surface; fall back to "up"
+  let dt = ux * nx + uy * ny + uz * nz;
+  ux -= nx * dt; uy -= ny * dt; uz -= nz * dt;
+  let ul = Math.hypot(ux, uy, uz);
+  if (ul < 1e-4) {
+    ux = 0; uy = 1; uz = 0;
+    dt = ny;
+    ux -= nx * dt; uy -= ny * dt; uz -= nz * dt;
+    ul = Math.hypot(ux, uy, uz) || 1;
+  }
+  ux /= ul; uy /= ul; uz /= ul;
+  // right = up x normal
+  let wx = uy * nz - uz * ny, wy = uz * nx - ux * nz;
+  if (v.flow) {
+    // text flows along the tangent: turn the card a quarter
+    const t0 = ux, t1 = uy;
+    ux = -wx; uy = -wy;
+    wx = t0; wy = t1;
+  }
+  const s = (v.card * 0.59 / v.res) * k * v.scale; // card height in rows
+  // direction glyphs are drawn upright and turned by the card instead
+  if (glyph === 45 || glyph === 47 || glyph === 92) glyph = 124;
+  const j = grid.np++;
+  grid.px[j] = fc; grid.py[j] = fr; grid.pz[j] = z2;
+  // sprite x -> right, sprite y (down) -> -up; screen y grows downwards
+  grid.pa[j] = wx * s; grid.pb[j] = -wy * s;
+  grid.pc[j] = -ux * s; grid.pd[j] = uy * s;
+  grid.pcol[j] = colour; grid.plum[j] = lum; grid.pgl[j] = glyph; grid.pseq[j] = grid.tag;
 }
 
 // Glyph for a line given its world tangent, as seen by the camera.
@@ -157,17 +226,17 @@ export function buildShades(baseColours, bg) {
 // Glyph sprites, rasterised once per (character, colour, shade) and then
 // copied with drawImage, which is much cheaper than fillText per cell.
 const ATLAS_COLS = 64, ATLAS_ROWS = 64;
-function atlasFor(layout, shades) {
-  let a = layout.atlas;
-  if (a && a.font === layout.font && a.shades === shades) return a;
-  const sw = Math.ceil(layout.cellW) + 2, sh = Math.ceil(layout.cellH) + 2;
+function atlasFor(layout, shades, font = layout.font, key = "atlas", cw = layout.cellW, chh = layout.cellH) {
+  let a = layout[key];
+  if (a && a.font === font && a.shades === shades) return a;
+  const sw = Math.ceil(cw) + 2, sh = Math.ceil(chh) + 2;
   const canvas = a?.canvas || document.createElement("canvas");
   canvas.width = sw * ATLAS_COLS;
   canvas.height = sh * ATLAS_ROWS;
   const ctx = canvas.getContext("2d");
-  ctx.font = layout.font;
+  ctx.font = font;
   ctx.textBaseline = "top";
-  a = layout.atlas = { canvas, ctx, font: layout.font, shades, sw, sh, map: new Map(), next: 0 };
+  a = layout[key] = { canvas, ctx, font, shades, sw, sh, map: new Map(), next: 0 };
   return a;
 }
 function sprite(a, code, colour, level, css) {
@@ -203,8 +272,38 @@ function sprite(a, code, colour, level, css) {
   return slot;
 }
 
+// Draws the letter cards back to front, each with its own 2D transform.
+function drawCards(ctx, grid, layout, shades, codes, spell) {
+  const { cellW, cellH, offX, offY } = layout;
+  const big = cellH * 2; // sprites rasterised large so scaled-up cards stay sharp
+  const fpx = Math.round(big / 1.2);
+  const a = atlasFor(layout, shades, `${fpx}px ${MONO}`, "atlasBig", fpx * 0.62, big);
+  const { sw, sh, canvas } = a;
+  const n = grid.np, ord = grid.pord, pz = grid.pz;
+  for (let i = 0; i < n; i++) ord[i] = i;
+  const sub = ord.subarray(0, n);
+  sub.sort((p, q) => pz[p] - pz[q]);
+  const rl = codes.length - 1;
+  const f = cellH / (sh - 2);
+  for (let j = 0; j < n; j++) {
+    const i = sub[j];
+    const colour = grid.pcol[i];
+    const lum = grid.plum[i];
+    const level = Math.min(LEVELS - 1, (lum * LEVELS) | 0);
+    const code = grid.pgl[i] || (spell ? codes[grid.pseq[i] % codes.length]
+      : codes[Math.min(rl, (Math.pow(lum, 0.6) * rl + 0.5) | 0)]);
+    if (code === 32) continue;
+    const slot = sprite(a, code, colour, level, shades.css[colour][level]);
+    ctx.setTransform(grid.pa[i] * f, grid.pb[i] * f, grid.pc[i] * f, grid.pd[i] * f,
+      offX + grid.px[i] * cellW, offY + grid.py[i] * cellH);
+    ctx.drawImage(canvas, (slot % ATLAS_COLS) * sw, ((slot / ATLAS_COLS) | 0) * sh, sw, sh,
+      -sw / 2, -sh / 2, sw, sh);
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+
 // Draws the grid.
-export function drawGrid(ctx, grid, layout, shades, ramp) {
+export function drawGrid(ctx, grid, layout, shades, ramp, spell = false) {
   const { cellW, cellH, offX, offY } = layout;
   const a = atlasFor(layout, shades);
   const { sw, sh, canvas } = a;
@@ -212,6 +311,7 @@ export function drawGrid(ctx, grid, layout, shades, ramp) {
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   const codes = ramp.map((c) => c.charCodeAt(0));
   const rl = codes.length - 1;
+  if (grid.free && grid.np) drawCards(ctx, grid, layout, shades, codes, spell);
   const cols = grid.cols, n = cols * grid.rows;
   for (let i = 0; i < n; i++) {
     const colour = grid.colour[i];

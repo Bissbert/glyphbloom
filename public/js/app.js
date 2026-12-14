@@ -25,6 +25,7 @@ function applyColours() {
 // Coarsens the live view a step at a time if frames are slow on this device.
 let bump = 0, slow = 0, warm = 0;
 function relayout() {
+  stage.density = cfg.density;
   stage.resize(Math.min(18, cfg.density + bump));
 }
 function pace(ms) {
@@ -178,7 +179,7 @@ function setupBuilder() {
     cached = buildBouquet(cfg);
     try {
       const blob = await exportGif({
-        paint: (s, t) => paintBouquet(s, cached, t), colours: colours(cfg.palette, cfg.paper),
+        like: stage, paint: (s, t) => paintBouquet(s, cached, t), colours: colours(cfg.palette, cfg.paper),
         fontPx: 8, width: 480, height: 600, seconds: 9, fps: 12, onProgress: progress,
       });
       await saveOrShare(blob, `${fileBase()}.gif`);
@@ -197,7 +198,7 @@ function setupBuilder() {
     cached = buildBouquet(cfg);
     try {
       const blob = await exportVideo({
-        paint: (s, t) => paintBouquet(s, cached, t), colours: colours(cfg.palette, cfg.paper),
+        like: stage, paint: (s, t) => paintBouquet(s, cached, t), colours: colours(cfg.palette, cfg.paper),
         fontPx: 15, width: 1080, height: 1350, seconds: 10, onProgress: progress,
       });
       const ext = blob.type.includes("mp4") ? "mp4" : "webm";

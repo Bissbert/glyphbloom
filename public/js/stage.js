@@ -11,6 +11,13 @@ export class Stage {
     this.view = new View();
     this.layout = { bg: "#000" };
     this.fontPx = 11;
+    this.density = 0; // density the user chose, when fontPx was coarsened for speed
+  }
+
+  // Free-glyph mode: letters become cards that turn and scale in 3D.
+  setFree(on, resK = 0.42) {
+    this.grid.free = !!on;
+    this.view.resK = on ? resK || 0.42 : 1;
   }
 
   setColours({ bg, list }) {
@@ -56,7 +63,8 @@ export class Stage {
     v.cy = rowTop + rows / 2 + ((y0 + y1) / 2) * v.scale;
   }
 
-  draw(ramp) {
-    drawGrid(this.ctx, this.grid, this.layout, this.shades, ramp);
+  // spell: letters follow each curve in order instead of by brightness
+  draw(ramp, spell = false) {
+    drawGrid(this.ctx, this.grid, this.layout, this.shades, ramp, spell);
   }
 }

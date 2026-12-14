@@ -4,12 +4,42 @@ import { GifWriter } from "./gif.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
+// Sets the export stage up like the one on screen: same style, and a font
+// size that gives the flowers as many letters across as the preview at the
+// chosen density (ignoring any slow-device coarsening of the live view).
+// Returns the font size used.
+function match(stage, like, paint, fallback) {
+  stage.setFree(like?.grid.free, like?.view.resK);
+  let px = fallback;
+  if (like && like.view.scale > 0) {
+    const target = like.view.scale * (like.fontPx / (like.density || like.fontPx));
+    for (let i = 0; i < 3; i++) {
+      stage.resize(px);
+      paint(stage, 0);
+      if (!(stage.view.scale > 0)) break;
+      px = Math.max(3, Math.min(64, px * stage.view.scale / target));
+    }
+  }
+  stage.resize(px);
+  return px;
+}
+
 // paint(stage, t) draws one frame. colours: {bg, list}.
-export async function exportGif({ paint, colours, fontPx, width, height, seconds, fps = 12, onProgress }) {
+// like: the live stage to copy density and style from.
+export async function exportGif({ paint, colours, fontPx, width, height, seconds, fps = 12, like, onProgress }) {
   const canvas = document.createElement("canvas");
-  const stage = new Stage(canvas, { width, height });
+  let stage = new Stage(canvas, { width, height });
   stage.setColours(colours);
-  stage.resize(fontPx);
+  const px = match(stage, like, paint, fontPx);
+  // letters under 6px turn to mush in a gif: grow the frame instead (up to 1.6x)
+  if (px < 6) {
+    const k = Math.min(1.6, 6 / px);
+    width = Math.round(width * k / 2) * 2;
+    height = Math.round(height * k / 2) * 2;
+    stage = new Stage(canvas, { width, height });
+    stage.setColours(colours);
+    match(stage, like, paint, px * k);
+  }
   const palette = [stage.layout.bg, ...stage.shades.rgb.slice(1).flat()].map((c) =>
     typeof c === "string" ? [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)] : c);
   const gif = new GifWriter(width, height, palette);
@@ -30,7 +60,7 @@ export function videoType() {
   return types.find((t) => MediaRecorder.isTypeSupported(t)) || null;
 }
 
-export async function exportVideo({ paint, colours, fontPx, width, height, seconds, onProgress }) {
+export async function exportVideo({ paint, colours, fontPx, width, height, seconds, like, onProgress }) {
   const type = videoType();
   if (!type) throw new Error("This browser cannot record video. Try the GIF instead.");
   const canvas = document.createElement("canvas");
@@ -38,7 +68,7 @@ export async function exportVideo({ paint, colours, fontPx, width, height, secon
   document.body.append(canvas);
   const stage = new Stage(canvas, { width, height });
   stage.setColours(colours);
-  stage.resize(fontPx);
+  match(stage, like, paint, fontPx);
   paint(stage, 0);
   const stream = canvas.captureStream(30);
   const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8_000_000 });

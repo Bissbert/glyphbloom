@@ -23,7 +23,10 @@ function applyColours() {
   document.body.style.background = PALETTES[palette].bg;
 }
 let bump = 0, slow = 0, warm = 0;
-const relayout = () => stage.resize(Math.min(18, density + bump));
+const relayout = () => {
+  stage.density = density;
+  stage.resize(Math.min(18, density + bump));
+};
 function pace(ms) {
   slow = slow * 0.92 + ms * 0.08;
   if (++warm > 40 && slow > 26 && density + bump < 18) {
@@ -167,7 +170,7 @@ function setupBuilder() {
     const { g, seconds } = clip();
     try {
       const blob = await exportGif({
-        paint: (s, t) => g.paint(s, t), colours: colours(palette, "none"),
+        like: stage, paint: (s, t) => g.paint(s, t), colours: colours(palette, "none"),
         fontPx: 8, width: 600, height: 480, seconds, fps: 12, onProgress: progress,
       });
       await saveOrShare(blob, "letter-garden.gif");
@@ -186,8 +189,8 @@ function setupBuilder() {
     status(`recording, about ${Math.round(seconds)} seconds…`);
     try {
       const blob = await exportVideo({
-        paint: (s, t) => g.paint(s, t), colours: colours(palette, "none"),
-        fontPx: 15, width: 1080, height: 1350, seconds, onProgress: progress,
+        like: stage, paint: (s, t) => g.paint(s, t), colours: colours(palette, "none"),
+        fontPx: 15, width: 1920, height: 1080, seconds, onProgress: progress,
       });
       const ext = blob.type.includes("mp4") ? "mp4" : "webm";
       await saveOrShare(blob, `letter-garden.${ext}`);
