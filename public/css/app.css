@@ -88,7 +88,9 @@ body.view .viewer-bar { display: flex; }
 @media (max-width: 760px) {
   body { flex-direction: column; overflow: auto; height: auto; }
   .stage { height: 58dvh; flex: none; position: sticky; top: 0; z-index: 1; }
-  body.view .stage { height: 100dvh; }
+  body.view .stage { height: 100dvh; display: flex; flex-direction: column; }
+  body.view .stage canvas { flex: 1; min-height: 0; height: auto; }
+  body.view .viewer-bar { position: static; justify-content: center; padding: 8px 0 calc(12px + env(safe-area-inset-bottom)); }
   .panel { width: 100%; height: auto; border-left: 0; border-top: 1px solid var(--line); overflow: visible; }
 }
 

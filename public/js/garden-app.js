@@ -121,7 +121,7 @@ function setupBuilder() {
 
   $("copy").addEventListener("click", async () => {
     if (!need()) return;
-    const url = `${location.origin}/garden.html#g=${encodeGarden({ text: text(), palette })}`;
+    const url = `${location.origin}/garden#g=${encodeGarden({ text: text(), palette })}`;
     try {
       if (navigator.share && matchMedia("(pointer: coarse)").matches) {
         await navigator.share({ title: "a garden for you", url });

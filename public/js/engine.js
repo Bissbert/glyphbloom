@@ -181,8 +181,24 @@ function sprite(a, code, colour, level, css) {
   }
   slot = a.next++;
   const x = (slot % ATLAS_COLS) * a.sw, y = ((slot / ATLAS_COLS) | 0) * a.sh;
-  a.ctx.fillStyle = css;
-  a.ctx.fillText(String.fromCharCode(code), x + 1, y + 1);
+  const c = a.ctx;
+  c.save();
+  c.beginPath();
+  c.rect(x, y, a.sw, a.sh);
+  c.clip();
+  c.clearRect(x, y, a.sw, a.sh);
+  c.fillStyle = css;
+  const ch = String.fromCharCode(code);
+  const w = c.measureText(ch).width, room = a.sw - 2;
+  if (w > room + 0.5) {
+    // wide glyphs (CJK, fullwidth) are squeezed into one cell
+    c.translate(x + 1, y + 1);
+    c.scale(room / w, 1);
+    c.fillText(ch, 0, 0);
+  } else {
+    c.fillText(ch, x + 1, y + 1);
+  }
+  c.restore();
   a.map.set(key, slot);
   return slot;
 }

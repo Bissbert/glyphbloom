@@ -200,7 +200,7 @@ export function renderBouquet(g, v, sc, t, opts = {}) {
     frame(tip[0], tip[1], tip[2], f.axis[0], f.axis[1], f.axis[2], f.roll, s);
     HEADS[f.kind](g, v, f, bloomAt(f, t), 0, opts.glyphFor ? opts.glyphFor(f) : 0);
   }
-  drawFallingPetals(g, v, sc, t);
+  if (!opts.still) drawFallingPetals(g, v, sc, t);
 }
 
 // Ramp of glyphs for a config.
@@ -226,7 +226,7 @@ export function paintBouquet(stage, sc, t, still = false) {
   stage.fit(-1.25, 1.25, -1.12, 1.3, top, Math.max(top + 8, bottom));
   const yaw = cfg.spin && !still ? t * 0.32 : Math.sin(t * 0.35) * 0.22;
   v.setAngles(yaw, 0.3);
-  renderBouquet(g, v, sc, t);
+  renderBouquet(g, v, sc, t, { still });
   // text, typed out over time
   const tt = still ? 1e9 : t;
   if (cfg.to) {
