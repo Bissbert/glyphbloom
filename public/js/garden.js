@@ -243,21 +243,24 @@ export function replayGarden(text) {
 }
 
 // A garden that fills a tall frame (an Instagram story, 9:16): the letters of
-// the text (spaces left out) are sown over and over in even, staggered rows,
-// seen almost flat so the rows stack up the whole screen. The frame is
-// covered, so the field runs past every edge.
+// the text (spaces left out) are sown in order, then again until the frame is
+// full, in even, staggered rows seen almost flat so they stack up the whole
+// screen. The frame is covered, so the field runs past every edge.
 export function storyGarden(text, ratio = 16 / 9, sow = 6) {
   const letters = Array.from(text.replace(/\s+/g, "")).slice(0, GARDEN_MAX);
   const seq = letters.length ? letters : Array.from("flowers");
   const g = new Garden();
   g.camera = { pitch: 0.62, persp: 40, cover: true, yaw: 0 }; // the ground stays put
-  const cols = 8;
+  // a short word grows a few big flowers, a long message many small ones,
+  // and every letter of it fits: 5 across for one letter, 11 for 160
+  const n = Math.min(letters.length || 7, GARDEN_MAX);
+  const cols = 5 + Math.round(6 * Math.sqrt(n / GARDEN_MAX));
   let nRows = 2;
   const lay = (r) => ({ pos: [], rows: new Array(r).fill(cols), nRows: r });
   for (; nRows < 60; nRows++) {
     g.lay = lay(nRows);
     const b = g.frame(g.camera.pitch, g.camera.persp);
-    if ((b.y1 - b.y0) / (b.x1 - b.x0) >= ratio * 1.04) break;
+    if ((b.y1 - b.y0) / (b.x1 - b.x0) >= ratio * 1.04 && cols * nRows >= n) break;
   }
   const cps = [];
   const L = lay(nRows);
