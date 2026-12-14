@@ -26,13 +26,17 @@ function applyColours() {
 // The view holds the chosen density (letters per bouquet) on every screen.
 // Slow devices drop canvas resolution instead, which keeps the same letters.
 let slow = 0, warm = 0, stride = 1, tick = 0;
+// Exports are portrait frames, so their note looks as it does on a phone.
+const PHONE_NOTE = { share: 15 / 390, name: 1.3, top: 0.06 };
+
 function relayout() {
   stage.density = cfg.density;
-  // a shared bouquet sets its note larger and further from the top
+  // the note is set large and a little down from the top, in the builder
+  // preview as in the shared view
   const phone = stage.canvas.getBoundingClientRect().width < 600;
-  stage.textPx = !viewing ? 12 : phone ? 15 : 17;
-  stage.nameScale = viewing ? 1.3 : 1;
-  stage.textTop = !viewing ? 0 : phone ? 0.06 : 0.045;
+  stage.textPx = phone ? 15 : 17;
+  stage.nameScale = 1.3;
+  stage.textTop = phone ? 0.06 : 0.045;
   stage.holdScale(scaleFor(cfg.density), (s) => paintBouquet(s, scene, 0, true));
 }
 function pace(ms) {
@@ -191,7 +195,7 @@ function setupBuilder() {
     cached = buildBouquet(cfg);
     try {
       const blob = await exportGif({
-        like: stage, paint: (s, t) => paintBouquet(s, cached, t), colours: colours(cfg.palette, cfg.paper),
+        like: stage, note: PHONE_NOTE, paint: (s, t) => paintBouquet(s, cached, t), colours: colours(cfg.palette, cfg.paper),
         fontPx: 8, width: 480, height: 600, seconds: 9, fps: 12, onProgress: progress,
       });
       await saveOrShare(blob, `${fileBase()}.gif`);
@@ -209,7 +213,7 @@ function setupBuilder() {
     cached = buildBouquet(cfg);
     try {
       const blob = await exportVideo({
-        like: stage, paint: (s, t) => paintBouquet(s, cached, t), colours: colours(cfg.palette, cfg.paper),
+        like: stage, note: PHONE_NOTE, paint: (s, t) => paintBouquet(s, cached, t), colours: colours(cfg.palette, cfg.paper),
         fontPx: 15, width: 1080, height: 1350, seconds: 10, onProgress: progress,
       });
       const ext = blob.type.includes("mp4") ? "mp4" : "webm";

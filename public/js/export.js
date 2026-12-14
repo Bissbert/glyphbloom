@@ -8,7 +8,13 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 // size that gives the flowers as many letters across as the preview at the
 // chosen density (ignoring any slow-device coarsening of the live view).
 // Returns the font size used.
-function match(stage, like, paint, fallback) {
+// note: the note's look for this frame, its size as a share of the width
+function match(stage, like, paint, fallback, note) {
+  if (note) {
+    stage.textPx = (note.share * stage.fixed.width) / (stage.fixed.scale || 1);
+    stage.nameScale = note.name;
+    stage.textTop = note.top;
+  }
   stage.setFree(like?.grid.free, like?.view.resK);
   stage.setTilt(like?.grid.tilt);
   let px = fallback;
@@ -19,11 +25,11 @@ function match(stage, like, paint, fallback) {
 
 // paint(stage, t) draws one frame. colours: {bg, list}.
 // like: the live stage to copy density and style from.
-export async function exportGif({ paint, colours, fontPx, width, height, seconds, fps = 12, like, onProgress }) {
+export async function exportGif({ paint, colours, fontPx, width, height, seconds, fps = 12, like, note, onProgress }) {
   const canvas = document.createElement("canvas");
   let stage = new Stage(canvas, { width, height });
   stage.setColours(colours);
-  const px = match(stage, like, paint, fontPx);
+  const px = match(stage, like, paint, fontPx, note);
   // letters under 6px turn to mush in a gif: grow the frame instead (up to 1.6x)
   if (px < 6) {
     const k = Math.min(1.6, 6 / px);
@@ -31,7 +37,7 @@ export async function exportGif({ paint, colours, fontPx, width, height, seconds
     height = Math.round(height * k / 2) * 2;
     stage = new Stage(canvas, { width, height });
     stage.setColours(colours);
-    match(stage, like, paint, px * k);
+    match(stage, like, paint, px * k, note);
   }
   const palette = [stage.layout.bg, ...stage.shades.rgb.slice(1).flat()].map((c) =>
     typeof c === "string" ? [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)] : c);
@@ -124,24 +130,24 @@ async function encodeMp4(cfg, canvas, stage, paint, seconds, fps, onProgress) {
   return new Blob([muxer.target.buffer], { type: "video/mp4" });
 }
 
-export async function exportVideo({ paint, colours, fontPx, width, height, seconds, like, onProgress, fps = 30 }) {
+export async function exportVideo({ paint, colours, fontPx, width, height, seconds, like, note, onProgress, fps = 30 }) {
   const cfg = await avcConfig(width, height, fps);
   if (cfg) {
     const canvas = document.createElement("canvas");
     const stage = new Stage(canvas, { width, height });
     stage.weight = VIDEO_WEIGHT; // heavier strokes keep their colour through 4:2:0
     stage.setColours(vivid(colours));
-    match(stage, like, paint, fontPx);
+    match(stage, like, paint, fontPx, note);
     try {
       return await encodeMp4(cfg, canvas, stage, paint, seconds, fps, onProgress);
     } catch (e) {
       console.warn("encoder failed, recording instead", e);
     }
   }
-  return recordVideo({ paint, colours, fontPx, width, height, seconds, like, onProgress });
+  return recordVideo({ paint, colours, fontPx, width, height, seconds, like, note, onProgress });
 }
 
-async function recordVideo({ paint, colours, fontPx, width, height, seconds, like, onProgress }) {
+async function recordVideo({ paint, colours, fontPx, width, height, seconds, like, note, onProgress }) {
   const type = videoType();
   if (!type) throw new Error("This browser cannot record video. Try the GIF instead.");
   const canvas = document.createElement("canvas");
@@ -150,7 +156,7 @@ async function recordVideo({ paint, colours, fontPx, width, height, seconds, lik
   const stage = new Stage(canvas, { width, height });
   stage.weight = VIDEO_WEIGHT;
   stage.setColours(vivid(colours));
-  match(stage, like, paint, fontPx);
+  match(stage, like, paint, fontPx, note);
   paint(stage, 0);
   const stream = canvas.captureStream(30);
   const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8_000_000 });
@@ -177,11 +183,11 @@ async function recordVideo({ paint, colours, fontPx, width, height, seconds, lik
 }
 
 // One frame at time t, as a PNG.
-export async function exportStill({ paint, colours, fontPx, width, height, t, like }) {
+export async function exportStill({ paint, colours, fontPx, width, height, t, like, note }) {
   const canvas = document.createElement("canvas");
   const stage = new Stage(canvas, { width, height });
   stage.setColours(colours);
-  match(stage, like, paint, fontPx);
+  match(stage, like, paint, fontPx, note);
   paint(stage, t);
   return new Promise((r, x) => canvas.toBlob((b) => (b ? r(b) : x(new Error("no picture"))), "image/png"));
 }
