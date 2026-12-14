@@ -11,11 +11,20 @@ const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const gifted = gardenFromHash(location.hash);
 const viewing = !!gifted;
 if (viewing) document.body.classList.replace("build", "view");
-let palette = gifted?.palette || "dusk";
-let density = gifted?.density || 11;
+// the garden being written is kept on this device, so a reload keeps it
+const SAVED = "glyphbloom:garden";
+const saved = viewing ? null : (() => { try { return gardenFromHash(`#g=${localStorage.getItem(SAVED) || ""}`); } catch { return null; } })();
+const save = (o) => {
+  try {
+    if (o.text.trim()) localStorage.setItem(SAVED, encodeGarden(o));
+    else localStorage.removeItem(SAVED);
+  } catch { /* private mode or full */ }
+};
+let palette = gifted?.palette || saved?.palette || "dusk";
+let density = gifted?.density || saved?.density || 11;
 
 const stage = new Stage($("stage"));
-let style = gifted?.style || "upright";
+let style = gifted?.style || saved?.style || "upright";
 stage.setTilt(tiltOf(style));
 let garden = viewing ? replayGarden(gifted.text) : new Garden();
 let t0 = performance.now();
@@ -102,11 +111,17 @@ function setupBuilder() {
       garden.dying = [];
     }
     $("count").textContent = Array.from(text).length;
+    keep();
     relayoutSoon();
   };
+  const keep = () => save({ text: cleanGarden(words.value), palette, style, density });
   words.addEventListener("input", (e) => { if (!e.isComposing) update(); });
   words.addEventListener("compositionend", update);
   $("stage").addEventListener("click", () => words.focus());
+  if (saved) {
+    words.value = saved.text;
+    update();
+  }
   if (matchMedia("(pointer: fine)").matches) words.focus();
 
   const box = $("palettes");
@@ -123,6 +138,7 @@ function setupBuilder() {
       palette = k;
       box.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-checked", String(c === b)));
       applyColours();
+      keep();
     });
     box.append(b);
   }
@@ -138,6 +154,7 @@ function setupBuilder() {
     b.addEventListener("click", () => {
       style = k;
       stage.setTilt(tiltOf(k));
+      keep();
       sbox.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-checked", String(c === b)));
     });
     sbox.append(b);
@@ -147,6 +164,7 @@ function setupBuilder() {
   dens.value = density;
   dens.addEventListener("input", () => {
     density = Math.max(7, Math.min(18, Number(dens.value) || 11));
+    keep();
     relayout();
   });
 

@@ -1,6 +1,6 @@
 import { Stage, scaleFor } from "./stage.js";
 import { buildBouquet, paintBouquet } from "./bouquet.js";
-import { DEFAULTS, sanitise, encode, fromHash } from "./config.js";
+import { DEFAULTS, sanitise, encode, decode, fromHash } from "./config.js";
 import { PALETTES, PAPERS, colours, mainColour } from "./palettes.js";
 import { KINDS, GROUPS, MAX_STEMS } from "./kinds.js";
 import { STYLES } from "./style.js";
@@ -9,8 +9,25 @@ import { exportGif, exportVideo, canVideo, saveOrShare } from "./export.js";
 const $ = (id) => document.getElementById(id);
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 
+// the bouquet being built is kept on this device, so a reload keeps it
+const SAVED = "glyphbloom:bouquet";
+const store = {
+  load() { try { return decode(localStorage.getItem(SAVED) || ""); } catch { return null; } },
+  save(c) { try { localStorage.setItem(SAVED, encode(c)); } catch { /* private mode or full */ } },
+  clear() { try { localStorage.removeItem(SAVED); } catch { /* ignore */ } },
+};
 const gifted = fromHash(location.hash);
-let cfg = gifted || sanitise({ ...DEFAULTS, seed: 1 + Math.floor(Math.random() * 99999) });
+const fresh = () => sanitise({ ...DEFAULTS, seed: 1 + Math.floor(Math.random() * 99999) });
+// "gather into a bouquet" in the garden hands its flowers over via sessionStorage;
+// they start a fresh bouquet, not the one kept on this device
+const gathered = gifted ? null : (() => {
+  try {
+    const g = JSON.parse(sessionStorage.getItem("garden-gather") || "null");
+    sessionStorage.removeItem("garden-gather");
+    return g && typeof g === "object" ? sanitise({ ...fresh(), ...g }) : null;
+  } catch { return null; }
+})();
+let cfg = gifted || gathered || store.load() || fresh();
 const viewing = !!gifted;
 if (viewing) document.body.classList.replace("build", "view");
 
@@ -83,6 +100,7 @@ function setupBuilder() {
   const status = (s) => ($("status").textContent = s);
   const sync = () => {
     $("preview").href = `/#b=${encode(cfg)}`;
+    store.save(cfg);
     history.replaceState(null, "", "/");
   };
 
@@ -168,6 +186,19 @@ function setupBuilder() {
     $("kinds").append(d);
   }
   refresh();
+
+  // two steps, so one stray click does not lose the bouquet
+  let sure = 0;
+  $("restart").addEventListener("click", (e) => {
+    const b = e.currentTarget;
+    if (!sure) {
+      b.textContent = "sure? click again";
+      sure = setTimeout(() => { sure = 0; b.textContent = "start over"; }, 4000);
+      return;
+    }
+    store.clear();
+    location.reload();
+  });
 
   $("shuffle").addEventListener("click", () => {
     cfg = sanitise({ ...cfg, seed: 1 + Math.floor(Math.random() * 99999) });
@@ -284,19 +315,6 @@ function setupBuilder() {
     busy(false);
   });
 
-  // garden hand-off: /?from-garden prefill arrives via sessionStorage
-  try {
-    const g = JSON.parse(sessionStorage.getItem("garden-gather") || "null");
-    if (g) {
-      sessionStorage.removeItem("garden-gather");
-      cfg = sanitise({ ...cfg, ...g });
-      for (const id of ["to", "msg", "from"]) $(id).value = cfg[id];
-      refresh();
-      scene = buildBouquet(cfg);
-      applyColours();
-      restart();
-    }
-  } catch { /* ignore */ }
 
   sync();
 }
