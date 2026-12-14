@@ -1,5 +1,5 @@
 import { Stage, scaleFor } from "./stage.js";
-import { Garden, replayGarden, cleanGarden, encodeGarden, gardenFromHash, GARDEN_MAX } from "./garden.js";
+import { Garden, WRAP_TALL, WRAP_WIDE, replayGarden, cleanGarden, encodeGarden, gardenFromHash, GARDEN_MAX } from "./garden.js";
 import { PALETTES, colours } from "./palettes.js";
 import { exportGif, exportVideo, videoType, saveOrShare } from "./export.js";
 import { STYLES, tiltOf } from "./style.js";
@@ -31,6 +31,8 @@ function applyColours() {
 let slow = 0, warm = 0, stride = 1, tick = 0;
 const relayout = () => {
   stage.density = density;
+  const r = $("stage").getBoundingClientRect();
+  garden.setWrap(r.height > r.width * 1.15 ? WRAP_TALL : WRAP_WIDE, viewing);
   // a layout pass: keep the eased framing as it is
   const paint = (s) => { const box = garden.box; garden.paint(s, garden.duration ?? 30, { still: true }); if (box) garden.box = box; };
   stage.holdScale(garden.scaleAt(scaleFor(density), stage.view.aspect), paint);

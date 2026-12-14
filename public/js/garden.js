@@ -9,7 +9,9 @@ import { pack, unpack, str, pick } from "./config.js";
 import { PALETTES } from "./palettes.js";
 
 export const GARDEN_MAX = 160; // code points
-const ROW = 11; // soft wrap width in characters
+// Soft wrap width in characters: wide screens, and tall ones (phones held
+// upright), where shorter rows stacked further back fill the screen.
+export const WRAP_WIDE = 11, WRAP_TALL = 6;
 const DX = 0.34, DZ = 0.62, GROUND = -0.72;
 const GROW = 1.4, BLOOM = 2.2, WILT = 1.3;
 const RAMP = Array.from(CHARSETS.classic);
@@ -26,7 +28,7 @@ function kindOf(ch) {
 }
 
 // Grid positions (col,row) for each code point; null for spaces and newlines.
-function layoutText(cps) {
+function layoutText(cps, ROW = WRAP_WIDE) {
   const pos = new Array(cps.length).fill(null);
   const rows = [];
   let row = 0, col = 0;
@@ -57,7 +59,8 @@ export class Garden {
     this.plants = []; // aligned with cps; null for whitespace
     this.dying = [];
     this.nextId = 1;
-    this.lay = layoutText([]);
+    this.wrap = WRAP_WIDE;
+    this.lay = layoutText([], this.wrap);
     this.box = null;
   }
 
@@ -92,7 +95,7 @@ export class Garden {
 
   // Works out target positions; snap puts plants there at once.
   place(snap) {
-    this.lay = layoutText(this.cps);
+    this.lay = layoutText(this.cps, this.wrap);
     const { pos, rows, nRows } = this.lay;
     this.plants.forEach((pl, i) => {
       if (!pl) return;
@@ -101,6 +104,15 @@ export class Garden {
       pl.tz = -(nRows - 1 - row) * DZ; // first line at the back
       if (snap || pl.x === null) { pl.x = pl.tx; pl.z = pl.tz; }
     });
+  }
+
+  // Changes the wrap width; snap moves plants at once (a replay), else they walk.
+  setWrap(n, snap) {
+    if (n === this.wrap) return false;
+    this.wrap = n;
+    this.place(snap);
+    this.box = null;
+    return true;
   }
 
   // Moves plants toward their places (live editing only).
@@ -115,16 +127,21 @@ export class Garden {
   }
 
   // World box the finished garden is framed in.
-  frame(pitch = 0.5) {
+  // Rows further back are drawn smaller (perspective), so each row is
+  // measured as it will appear on screen.
+  frame(pitch = 0.5, persp = 6) {
     const { rows, nRows } = this.lay;
-    const widest = Math.max(4, ...rows);
-    const halfW = (widest * DX) / 2 + 0.45;
-    const depth = (nRows - 1) * DZ;
-    return {
-      x0: -halfW, x1: halfW,
-      y0: GROUND - 0.25 - depth * 0.05,
-      y1: 1.1 + depth * Math.sin(pitch) * 0.95,
-    };
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    let halfW = 0, top = 1.1;
+    for (let r = 0; r < nRows; r++) {
+      const z = -(nRows - 1 - r) * DZ;
+      const n = Math.max(r === nRows - 1 ? 4 : 1, rows[r] || 0);
+      const y = 1.4; // tallest flower top, with a little air
+      const k = persp / (persp - (y * sp + z * cp));
+      halfW = Math.max(halfW, ((n * DX) / 2 + 0.45) * persp / (persp + -z * cp));
+      top = Math.max(top, k * (y * cp - z * sp));
+    }
+    return { x0: -halfW, x1: halfW, y0: GROUND - 0.25, y1: top };
   }
 
   // Letters per world unit for a density: set by the garden alone, never by
