@@ -353,7 +353,7 @@ function drawCards(ctx, grid, layout, shades, codes, spell) {
   const { cellW, cellH, offX, offY } = layout;
   const big = cellH * 2; // sprites rasterised large so scaled-up cards stay sharp
   const fpx = Math.round(big / 1.2);
-  const a = atlasFor(layout, shades, `${fpx}px ${MONO}`, "atlasBig", fpx * 0.62, big);
+  const a = atlasFor(layout, shades, `${layout.weight || ""} ${fpx}px ${MONO}`.trim(), "atlasBig", fpx * 0.62, big);
   const { sw, sh, canvas } = a;
   const n = grid.np, ord = grid.pord, pz = grid.pz;
   for (let i = 0; i < n; i++) ord[i] = i;

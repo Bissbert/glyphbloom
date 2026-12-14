@@ -53,12 +53,38 @@ export function videoType() {
   return types.find((t) => MediaRecorder.isTypeSupported(t)) || null;
 }
 
+// Video keeps one colour sample per 2x2 pixels, so thin coloured strokes on a
+// dark ground come out greyer and dimmer than on screen. Video exports draw
+// with stronger colours to land where the screen does.
+function hexToHsl(h) {
+  const n = parseInt(h.slice(1), 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  if (!d) return [0, 0, l];
+  const s = d / (1 - Math.abs(2 * l - 1));
+  const hue = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [hue * 60, s, l];
+}
+function hslToHex(h, s, l) {
+  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = l - c / 2;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return "#" + [r, g, b].map((v) => Math.round((v + m) * 255).toString(16).padStart(2, "0")).join("");
+}
+export const VIDEO_WEIGHT = "bold";
+export function vivid({ bg, list }, sat = 1.45, light = 1.06) {
+  const lift = (c) => {
+    if (!c || !/^#[0-9a-f]{6}$/i.test(c)) return c;
+    const [h, s, l] = hexToHsl(c);
+    return hslToHex(h, Math.min(1, s * sat), Math.min(0.92, l * light));
+  };
+  return { bg, list: list.map(lift) };
+}
+
 // H.264 profiles to try, highest first; 1080x1920 needs level 4 or more.
 const AVC = ["avc1.640034", "avc1.640033", "avc1.640028", "avc1.4d0034", "avc1.4d0028", "avc1.42003e", "avc1.420034"];
 async function avcConfig(width, height, fps) {
   if (typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") return null;
   for (const codec of AVC) {
-    const c = { codec, width, height, bitrate: 10_000_000, framerate: fps, avc: { format: "avc" } };
+    const c = { codec, width, height, bitrate: 20_000_000, framerate: fps, avc: { format: "avc" } };
     try {
       if ((await VideoEncoder.isConfigSupported(c)).supported) return c;
     } catch { /* try the next */ }
@@ -103,7 +129,8 @@ export async function exportVideo({ paint, colours, fontPx, width, height, secon
   if (cfg) {
     const canvas = document.createElement("canvas");
     const stage = new Stage(canvas, { width, height });
-    stage.setColours(colours);
+    stage.weight = VIDEO_WEIGHT; // heavier strokes keep their colour through 4:2:0
+    stage.setColours(vivid(colours));
     match(stage, like, paint, fontPx);
     try {
       return await encodeMp4(cfg, canvas, stage, paint, seconds, fps, onProgress);
@@ -121,7 +148,8 @@ async function recordVideo({ paint, colours, fontPx, width, height, seconds, lik
   canvas.className = "offstage";
   document.body.append(canvas);
   const stage = new Stage(canvas, { width, height });
-  stage.setColours(colours);
+  stage.weight = VIDEO_WEIGHT;
+  stage.setColours(vivid(colours));
   match(stage, like, paint, fontPx);
   paint(stage, 0);
   const stream = canvas.captureStream(30);

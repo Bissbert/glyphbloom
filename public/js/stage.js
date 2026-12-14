@@ -61,7 +61,9 @@ export class Stage {
     const cols = Math.max(10, Math.floor(w / cell.cellW));
     const rows = Math.max(10, Math.floor(h / cell.cellH));
     this.grid.resize(cols, rows);
+    if (this.weight) cell.font = `${this.weight} ${cell.font}`;
     Object.assign(this.layout, cell, {
+      weight: this.weight,
       offX: (w - cols * cell.cellW) / 2,
       offY: (h - rows * cell.cellH) / 2,
     });
