@@ -1,7 +1,7 @@
-import { KIND_NAMES } from "./kinds.js";
+import { KIND_NAMES, KINDS } from "./kinds.js";
 import { Stage, scaleFor } from "./stage.js";
-import { Garden, WRAP_TALL, WRAP_WIDE, replayGarden, storyGarden, cleanGarden, encodeGarden, gardenFromHash, GARDEN_MAX } from "./garden.js";
-import { PALETTES, colours } from "./palettes.js";
+import { Garden, WRAP_TALL, WRAP_WIDE, replayGarden, storyGarden, cleanGarden, encodeGarden, gardenFromHash, GARDEN_MAX, LETTER_KINDS } from "./garden.js";
+import { PALETTES, colours, mainColour } from "./palettes.js";
 import { exportGif, exportVideo, exportStill, canVideo, saveOrShare } from "./export.js";
 import { STYLES, tiltOf } from "./style.js";
 
@@ -22,11 +22,13 @@ const save = (o) => {
 };
 let palette = gifted?.palette || saved?.palette || "dusk";
 let density = gifted?.density || saved?.density || 11;
+let kinds = gifted?.kinds || saved?.kinds || null; // null: every flower
 
 const stage = new Stage($("stage"));
 let style = gifted?.style || saved?.style || "upright";
 stage.setTilt(tiltOf(style));
-let garden = viewing ? replayGarden(gifted.text) : new Garden();
+let garden = viewing ? replayGarden(gifted.text, kinds) : new Garden();
+garden.setKinds(kinds);
 let t0 = performance.now();
 let last = t0;
 
@@ -114,7 +116,7 @@ function setupBuilder() {
     keep();
     relayoutSoon();
   };
-  const keep = () => save({ text: cleanGarden(words.value), palette, style, density });
+  const keep = () => save({ text: cleanGarden(words.value), palette, style, density, kinds });
   words.addEventListener("input", (e) => { if (!e.isComposing) update(); });
   words.addEventListener("compositionend", update);
   $("stage").addEventListener("click", () => words.focus());
@@ -138,10 +140,45 @@ function setupBuilder() {
       palette = k;
       box.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-checked", String(c === b)));
       applyColours();
+      paintDots();
       keep();
     });
     box.append(b);
   }
+
+  // Which flowers the letters may grow. At least one stays on.
+  const fbox = $("flowers");
+  const on = (k) => !kinds || kinds.includes(k);
+  const dots = [];
+  const paintDots = () => dots.forEach(([k, i]) => (i.style.background = mainColour(k, palette)));
+  const showKinds = () => fbox.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-checked", String(on(c.dataset.kind))));
+  for (const k of LETTER_KINDS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip";
+    b.dataset.kind = k;
+    b.setAttribute("role", "checkbox");
+    const i = document.createElement("i");
+    dots.push([k, i]);
+    b.append(i, KINDS[k].label);
+    b.addEventListener("click", () => {
+      const list = LETTER_KINDS.filter((x) => (x === k ? !on(x) : on(x)));
+      if (!list.length) return status("keep at least one flower.");
+      kinds = list.length === LETTER_KINDS.length ? null : list;
+      garden.setKinds(kinds);
+      showKinds();
+      keep();
+    });
+    fbox.append(b);
+  }
+  $("flowers-all").addEventListener("click", () => {
+    kinds = null;
+    garden.setKinds(kinds);
+    showKinds();
+    keep();
+  });
+  paintDots();
+  showKinds();
 
   const sbox = $("style");
   for (const [k, o] of Object.entries(STYLES)) {
@@ -178,7 +215,7 @@ function setupBuilder() {
 
   $("copy").addEventListener("click", async () => {
     if (!need()) return;
-    const url = `${location.origin}/garden#g=${encodeGarden({ text: text(), palette, style, density })}`;
+    const url = `${location.origin}/garden#g=${encodeGarden({ text: text(), palette, style, density, kinds })}`;
     try {
       if (navigator.share && matchMedia("(pointer: coarse)").matches) {
         await navigator.share({ title: "a garden for you", url });
@@ -223,7 +260,7 @@ function setupBuilder() {
   const clipLength = (g) => Math.min(30, g.bloomed + hold());
 
   const clip = () => {
-    const g = replayGarden(text());
+    const g = replayGarden(text(), kinds);
     return { g, seconds: clipLength(g) };
   };
 
@@ -250,7 +287,7 @@ function setupBuilder() {
   $("story").addEventListener("click", async () => {
     if (!need()) return;
     busy(true);
-    const g = storyGarden(text());
+    const g = storyGarden(text(), kinds);
     const seconds = clipLength(g);
     const like = { grid: stage.grid, view: stage.view, target: 0 };
     const opts = {

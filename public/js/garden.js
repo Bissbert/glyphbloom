@@ -5,7 +5,7 @@ import { STYLES } from "./style.js";
 import { splat, hash3, smooth, clamp01, CHARSETS } from "./engine.js";
 import { C } from "./palettes.js";
 import { frame, bezier, worldLine, leaf } from "./flowers.js";
-import { KINDS, KIND_NAMES } from "./kinds.js";
+import { KINDS, KIND_NAMES, OLD_KINDS, LINK_KINDS } from "./kinds.js";
 import { HEADS } from "./heads.js";
 import { pack, unpack, str, pick } from "./config.js";
 import { PALETTES } from "./palettes.js";
@@ -24,12 +24,30 @@ const glyphOf = (ch) => {
   return c > 0x20 && c <= 0xffff ? c : 42; // astral characters become *
 };
 // Each letter always grows the same kind; punctuation grows baby's breath.
-const LETTER_KINDS = KIND_NAMES.filter((k) => KINDS[k].place === "head" || KINDS[k].place === "spike");
-function kindOf(ch) {
+// With only some kinds chosen, a letter whose kind is left out picks again
+// among the chosen ones, so the others keep the kind they always had.
+export const LETTER_KINDS = KIND_NAMES.filter((k) => KINDS[k].place === "head" || KINDS[k].place === "spike");
+function kindOf(ch, kinds) {
   if (PUNCT.test(ch)) return "gyp";
-  const h = hash3(ch.codePointAt(0), 3, 9);
-  return LETTER_KINDS[Math.min(LETTER_KINDS.length - 1, Math.floor(h * LETTER_KINDS.length))];
+  const cp = ch.codePointAt(0);
+  const pickFrom = (list, h) => list[Math.min(list.length - 1, Math.floor(h * list.length))];
+  const k = pickFrom(LETTER_KINDS, hash3(cp, 3, 9));
+  if (!kinds?.length || kinds.includes(k)) return k;
+  return pickFrom(kinds, hash3(cp, 5, 11));
 }
+// Chosen kinds travel in links as bits, in the append-only link order.
+const BIT_KINDS = [...OLD_KINDS, ...LINK_KINDS];
+const kindsToBits = (kinds) => kinds.reduce((m, k) => m | (1 << BIT_KINDS.indexOf(k)), 0);
+function kindsFromBits(bits) {
+  if (!Number.isInteger(bits) || bits <= 0) return null;
+  const kinds = LETTER_KINDS.filter((k) => bits & (1 << BIT_KINDS.indexOf(k)));
+  return kinds.length && kinds.length < LETTER_KINDS.length ? kinds : null;
+}
+// null means every kind; a list with all of them is the same thing
+export const normKinds = (kinds) => {
+  const list = LETTER_KINDS.filter((k) => kinds?.includes(k));
+  return list.length && list.length < LETTER_KINDS.length ? list : null;
+};
 // Head size in the garden: spikes stand a little taller, fillers spread wider.
 const GARDEN_SIZE = { gyp: 0.55, sunflower: 0.33, lavender: 0.4, snapdragon: 0.4 };
 
@@ -68,6 +86,14 @@ export class Garden {
     this.wrap = WRAP_WIDE;
     this.lay = layoutText([], this.wrap);
     this.box = null;
+    this.kinds = null; // the kinds letters may grow; null for all
+    this.bees = new Map(); // flower each bee heads for, per leg of its flight
+  }
+
+  // Chooses which kinds the letters grow; plants already up change with it.
+  setKinds(kinds) {
+    this.kinds = normKinds(kinds);
+    for (const pl of [...this.plants, ...this.dying]) if (pl && pl.kind !== "gyp") pl.kind = kindOf(pl.ch, this.kinds);
   }
 
   // Applies a text edit at time t (seconds). Plants for kept characters stay.
@@ -91,7 +117,7 @@ export class Garden {
     const id = this.nextId++;
     const h = hash3(id, ch.codePointAt(0), 1);
     return {
-      id, ch, kind: kindOf(ch), glyph: glyphOf(ch), born: t, died: null,
+      id, ch, kind: kindOf(ch, this.kinds), glyph: glyphOf(ch), born: t, died: null,
       height: 0.7 + 0.5 * h, lean: (hash3(id, 2, 2) - 0.5) * 0.5,
       roll: hash3(id, 3, 3) * 6.283, phase: hash3(id, 4, 4) * 6.283,
       leafSide: hash3(id, 5, 5) < 0.5 ? -1 : 1, hasLeaf: hash3(id, 6, 6) < 0.6,
@@ -191,12 +217,22 @@ export class Garden {
     }
     for (const pl of this.plants) if (pl && pl.born <= t) this.drawPlant(g, v, pl, t, 0);
     for (const pl of this.dying) this.drawPlant(g, v, pl, t, clamp01((t - pl.died) / WILT));
+    if (!still) this.drawBees(g, v, t, b);
 
     if (caption) {
       const cps = Array.from(caption).slice(0, g.cols - 2);
       g.text(Math.floor((g.cols - cps.length) / 2), g.rows - 2, cps.join(""), C.textDim);
     }
     stage.draw(RAMP);
+  }
+
+  // Where a plant's head is at time t.
+  headOf(pl, t, wilt = 0) {
+    const gr = smooth((t - pl.born) / GROW);
+    const sway = Math.sin(t * 0.9 + pl.phase) * 0.035 * (1 - wilt);
+    const H = pl.height * gr * (1 - 0.35 * smooth(wilt));
+    const droop = smooth(wilt);
+    return [pl.x + pl.lean * 0.25 * H + sway + droop * 0.18, GROUND + H, pl.z + droop * 0.08];
   }
 
   drawPlant(g, v, pl, t, wilt) {
@@ -208,7 +244,7 @@ export class Garden {
     const base = [pl.x, GROUND, pl.z];
     const H = pl.height * gr * (1 - 0.35 * smooth(wilt));
     const droop = smooth(wilt);
-    const top = [pl.x + pl.lean * 0.25 * H + sway + droop * 0.18, GROUND + H, pl.z + droop * 0.08];
+    const top = this.headOf(pl, t, wilt);
     const ctrl = [pl.x + pl.lean * 0.05, GROUND + H * 0.55, pl.z];
     const pts = bezier(base, ctrl, top, 1, 8);
     worldLine(g, v, pts, wilt > 0.5 ? C.wilt : C.stem);
@@ -223,6 +259,59 @@ export class Garden {
     HEADS[pl.kind](g, v, pl, bloom, wilt, pl.glyph);
   }
 
+  // Bees fly from open flower to open flower. Everything follows from t, so a
+  // replay or an export shows the same flight every time. Each leg of a
+  // bee's flight heads for a flower chosen among those open when it starts;
+  // a bee with nothing open to visit waits off to one side.
+  beeTarget(i, leg, t0, t, box) {
+    const key = `${i}:${leg}`;
+    let pl = this.bees.get(key);
+    if (pl === undefined) {
+      const open = this.plants.filter((p) => p && p.kind !== "gyp" && t0 - p.born > GROW + BLOOM * 0.5);
+      pl = open.length ? open[Math.floor(hash3(i, leg, 31) * open.length)] : null;
+      this.bees.set(key, pl);
+      if (this.bees.size > 64) this.bees.delete(this.bees.keys().next().value);
+    }
+    if (pl) {
+      const h = this.headOf(pl, t, 0);
+      return [h[0], h[1] + 0.2 + (GARDEN_SIZE[pl.kind] || 0.3) * 0.45, h[2] + 0.05];
+    }
+    const side = hash3(i, leg, 7) < 0.5 ? -1 : 1;
+    return [side * ((box.x1 - box.x0) / 2 + 0.8), 0.3 + hash3(i, leg, 8) * 0.6, -0.3];
+  }
+
+  drawBees(g, v, t, box) {
+    let open = 0;
+    for (const p of this.plants) if (p && p.kind !== "gyp" && t - p.born > GROW + BLOOM * 0.5) open++;
+    if (!open) return;
+    const n = Math.min(this.fixed ? 6 : 4, 1 + Math.floor(open / 7));
+    const cw = 1 / (v.scale * v.aspect), ch = 1 / v.scale; // one cell, in world units
+    for (let i = 0; i < n; i++) {
+      const legT = 2.6 + hash3(i, 1, 1) * 1.4; // seconds per leg
+      const u = t / legT + hash3(i, 2, 2);
+      const leg = Math.floor(u);
+      const f = u - leg;
+      const a = this.beeTarget(i, leg - 1, (leg - hash3(i, 2, 2)) * legT - legT, t, box);
+      const b = this.beeTarget(i, leg, (leg - hash3(i, 2, 2)) * legT, t, box);
+      // fly for the first half of the leg, then hover over the flower
+      const m = smooth(Math.min(1, f / 0.5));
+      const lift = Math.sin(m * Math.PI) * 0.25;
+      const w = t * 3.1 + i * 2;
+      const p = [
+        a[0] + (b[0] - a[0]) * m + Math.sin(w) * 0.05,
+        a[1] + (b[1] - a[1]) * m + lift + Math.sin(w * 1.7) * 0.03,
+        a[2] + (b[2] - a[2]) * m,
+      ];
+      const face = (f < 0.5 ? b[0] - a[0] : Math.cos(w)) >= 0 ? 1 : -1;
+      const flap = Math.floor(t * 14 + i) % 2;
+      // a striped body, a head in front and wings that beat above
+      splat(g, v, p[0] - face * cw, p[1], p[2], 0, 0, 0, C.anther, 0, 61, 1); // =
+      splat(g, v, p[0], p[1], p[2], 0, 0, 0, C.disk, 0, 56, 1.2); // 8
+      splat(g, v, p[0] + face * cw, p[1], p[2], 0, 0, 0, C.textDim, 0, 111, 1); // o
+      splat(g, v, p[0], p[1] + ch, p[2], 0, 0, 0, C.gyp, 0, flap ? 94 : 126, 0.9); // ^ ~
+    }
+  }
+
   // Counts for turning the garden into a bouquet.
   tally() {
     const n = Object.fromEntries(KIND_NAMES.map((k) => [k, 0]));
@@ -232,8 +321,9 @@ export class Garden {
 }
 
 // A garden whose characters are typed in one by one from t = 0.
-export function replayGarden(text) {
+export function replayGarden(text, kinds = null) {
   const g = new Garden();
+  g.kinds = normKinds(kinds);
   const cps = Array.from(text);
   g.cps = cps;
   let t = 0.5;
@@ -252,12 +342,13 @@ export function replayGarden(text) {
 // sown in order, then again until the frame is full, in even, staggered rows
 // seen almost flat so they stack up the whole screen. The frame is covered, so
 // the field runs past every edge.
-export function storyGarden(text, ratio = 16 / 9, sow = 6) {
+export function storyGarden(text, kinds = null, ratio = 16 / 9, sow = 6) {
   // spaces stay as gaps, and one more gap parts each repeat of the text, so
   // the words of a short sentence print their own pattern across the field
   const words = Array.from(text.replace(/\s+/g, " ").trim()).slice(0, GARDEN_MAX);
   const seq = [...(words.length ? words : Array.from("flowers")), " "];
   const g = new Garden();
+  g.kinds = normKinds(kinds);
   g.camera = { pitch: 0.62, persp: 40, cover: true, yaw: 0 }; // the ground stays put
   // a short word grows a few big flowers, a long message many small ones,
   // and all of it fits: 5 across for one letter, 11 for 160
@@ -294,8 +385,10 @@ export function cleanGarden(text) {
   return s;
 }
 
-export function encodeGarden({ text, palette, style, density }) {
-  return pack([1, text, palette, style, density]);
+// [1, text, palette, style, density, kinds]: kinds (bits) only when some are left out
+export function encodeGarden({ text, palette, style, density, kinds }) {
+  const k = normKinds(kinds);
+  return pack(k ? [1, text, palette, style, density, kindsToBits(k)] : [1, text, palette, style, density]);
 }
 
 export function gardenFromHash(hash) {
@@ -306,5 +399,5 @@ export function gardenFromHash(hash) {
   const text = cleanGarden(arr[1]);
   if (!text.trim()) return null;
   return { text, palette: pick(arr[2], PALETTES, "dusk"), style: pick(arr[3], STYLES, "upright"),
-    density: Number.isInteger(arr[4]) ? Math.max(7, Math.min(18, arr[4])) : 11 };
+    density: Number.isInteger(arr[4]) ? Math.max(7, Math.min(18, arr[4])) : 11, kinds: kindsFromBits(arr[5]) };
 }
