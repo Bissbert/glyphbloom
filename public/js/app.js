@@ -5,7 +5,7 @@ import { PALETTES, PAPERS, colours, mainColour } from "./palettes.js";
 import { KINDS, GROUPS, MAX_STEMS } from "./kinds.js";
 import { STYLES } from "./style.js";
 import { loadNoteFont } from "./lettering.js";
-import { exportGif, exportVideo, canVideo, saveOrShare } from "./export.js";
+import { exportGif, exportVideo, exportStill, canVideo, saveOrShare } from "./export.js";
 
 const $ = (id) => document.getElementById(id);
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -47,6 +47,7 @@ function applyColours() {
 let slow = 0, warm = 0, stride = 1, tick = 0;
 // Exports are portrait frames, so their note looks as it does on a phone.
 const PHONE_NOTE = { share: 15 / 390, name: 1.3, top: 0.06 };
+const STORY_NOTE = { ...PHONE_NOTE, top: 0.13 };
 
 function relayout() {
   stage.density = cfg.density;
@@ -136,6 +137,7 @@ function setupBuilder() {
     }
     const n = stems();
     $("stems").textContent = `${n} of ${MAX_STEMS} stems` + (mono ? " · phosphor is one colour" : "");
+    $("mix").textContent = Object.keys(rows).filter((k) => cfg[k] > 0).map((k) => `${cfg[k]} ${KINDS[k].label}`).join(" · ");
   };
   const setTint = (k, hex) => {
     const tints = { ...cfg.tints };
@@ -184,7 +186,7 @@ function setupBuilder() {
       }
       d.append(row);
     }
-    d.open = group === "classics" || [...d.querySelectorAll(".kind")].some((r) => cfg[r.dataset.key] > 0);
+    d.open = [...d.querySelectorAll(".kind")].some((r) => cfg[r.dataset.key] > 0);
     $("kinds").append(d);
   }
   refresh();
@@ -250,9 +252,10 @@ function setupBuilder() {
     sync();
   });
   const spin = $("spin");
-  spin.checked = cfg.spin;
-  spin.addEventListener("change", () => {
-    cfg = sanitise({ ...cfg, spin: spin.checked });
+  spin.setAttribute("aria-pressed", String(cfg.spin));
+  spin.addEventListener("click", () => {
+    cfg = sanitise({ ...cfg, spin: !cfg.spin });
+    spin.setAttribute("aria-pressed", String(cfg.spin));
     scene.cfg = cfg;
     sync();
   });
@@ -273,7 +276,7 @@ function setupBuilder() {
 
   const bar = document.querySelector(".progress");
   const busy = (on) => {
-    $("gif").disabled = $("video").disabled = on;
+    $("gif").disabled = $("video").disabled = $("story").disabled = on;
     bar.hidden = !on;
     bar.firstElementChild.style.width = "0";
   };
@@ -294,6 +297,33 @@ function setupBuilder() {
       status(`gif ready, ${(blob.size / 1e6).toFixed(1)} MB.`);
     } catch (e) {
       status(`could not make the gif: ${e.message}`);
+    }
+    busy(false);
+  });
+
+  // a full 9:16 frame for an Instagram story, the note clear of the story's top bar:
+  // a video where the browser can record one, else a still of the open bouquet
+  $("story").addEventListener("click", async () => {
+    busy(true);
+    cached = buildBouquet(cfg);
+    const opts = {
+      like: stage, note: STORY_NOTE, paint: (s, t) => paintBouquet(s, cached, t), colours: colours(cfg.palette, cfg.paper, cfg.tints),
+      fontPx: 15, width: 1080, height: 1920, seconds: 10, onProgress: progress,
+    };
+    try {
+      if (canVideo()) {
+        status("making the story…");
+        const blob = await exportVideo(opts);
+        const ext = blob.type.includes("mp4") ? "mp4" : "webm";
+        await saveOrShare(blob, `${fileBase()}-story.${ext}`);
+        status(ext === "mp4" ? "story ready." : "story ready (webm). instagram wants mp4: safari makes one.");
+      } else {
+        const blob = await exportStill({ ...opts, t: 10 });
+        await saveOrShare(blob, `${fileBase()}-story.png`);
+        status("story picture ready.");
+      }
+    } catch (e) {
+      status(`could not make the story: ${e.message}`);
     }
     busy(false);
   });

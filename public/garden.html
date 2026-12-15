@@ -33,6 +33,10 @@
   <header class="brand">
     <h1>glyphbloom garden</h1>
     <p>each letter grows a flower made of itself. erase one and it wilts. a new line plants a new row.</p>
+    <nav class="modes" aria-label="what to make">
+      <a href="/">bouquet</a>
+      <a href="/garden" aria-current="page">garden</a>
+    </nav>
   </header>
 
   <section>
@@ -43,38 +47,46 @@
   </section>
 
   <section>
+    <h2>flowers</h2>
+    <div class="summary">
+      <p class="count" id="flower-count" aria-live="polite"></p>
+      <button type="button" id="flowers-all" class="ghost small">all flowers</button>
+    </div>
+    <details class="more" id="edit-flowers">
+      <summary>edit flowers</summary>
+      <div class="chips" id="flowers" role="group" aria-label="flowers the letters grow"></div>
+      <p class="hint left">punctuation always grows baby's breath.</p>
+    </details>
+  </section>
+
+  <section>
     <h2>look</h2>
     <div class="chips" id="palettes" role="radiogroup" aria-label="colours"></div>
     <div class="chips" id="style" role="radiogroup" aria-label="letter style"></div>
     <label class="field range"><span>density</span><input type="range" id="density" min="7" max="18" step="1" value="11"></label>
   </section>
 
-  <section>
-    <h2>flowers</h2>
-    <div class="chips" id="flowers" role="group" aria-label="flowers the letters grow"></div>
-    <button type="button" id="flowers-all" class="ghost">all flowers</button>
-    <p class="hint left">punctuation always grows baby's breath.</p>
-  </section>
-
   <section class="share">
-    <h2>send</h2>
+    <h2 class="sr-only">send</h2>
     <button type="button" id="copy" class="primary">copy garden link</button>
-    <button type="button" id="gather" class="ghost">gather into a bouquet</button>
-    <label class="field range hold"><span>stay in bloom</span><input type="range" id="hold" min="0" max="15" step="1" value="3"><output id="hold-out" for="hold"></output></label>
     <div class="row">
-      <button type="button" id="gif" class="ghost">save gif</button>
-      <button type="button" id="video" class="ghost">save video</button>
+      <button type="button" id="gather" class="ghost">gather into a bouquet</button>
     </div>
-    <button type="button" id="story" class="ghost">save insta story (9:16)</button>
+    <details class="more saveas">
+      <summary>save as</summary>
+      <div class="row three">
+        <button type="button" id="gif" class="ghost">gif</button>
+        <button type="button" id="video" class="ghost">video</button>
+        <button type="button" id="story" class="ghost">story 9:16</button>
+      </div>
+      <label class="field range hold"><span>stay in bloom</span><input type="range" id="hold" min="0" max="15" step="1" value="3"><output id="hold-out" for="hold"></output></label>
+    </details>
     <div class="progress" hidden><div></div></div>
     <p class="status" id="status" role="status"></p>
   </section>
 
-  <a class="ghost switch" href="/">← make a bouquet</a>
-
   <footer>
-    <span><a href="https://github.com/Bissbert/glyphbloom">source</a> · by <a href="https://github.com/Bissbert" rel="author">Bissbert</a></span>
-    <small class="credit">font: <a href="https://departuremono.com/">Departure Mono</a> by Helena Zhang · <a href="/fonts/DepartureMono-OFL.txt">OFL</a></small>
+    <a href="https://github.com/Bissbert/glyphbloom">source</a> · by <a href="https://github.com/Bissbert" rel="author">Bissbert</a> · font <a href="https://departuremono.com/">Departure Mono</a> by Helena Zhang, <a href="/fonts/DepartureMono-OFL.txt">OFL</a>
   </footer>
 </aside>
 </body>

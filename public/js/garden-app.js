@@ -151,7 +151,11 @@ function setupBuilder() {
   const on = (k) => !kinds || kinds.includes(k);
   const dots = [];
   const paintDots = () => dots.forEach(([k, i]) => (i.style.background = mainColour(k, palette)));
-  const showKinds = () => fbox.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-checked", String(on(c.dataset.kind))));
+  const showKinds = () => {
+    fbox.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-checked", String(on(c.dataset.kind))));
+    $("flower-count").textContent = kinds ? `${kinds.length} of ${LETTER_KINDS.length} flowers` : `all ${LETTER_KINDS.length} flowers`;
+    $("flowers-all").hidden = !kinds;
+  };
   for (const k of LETTER_KINDS) {
     const b = document.createElement("button");
     b.type = "button";

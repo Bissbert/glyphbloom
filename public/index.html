@@ -26,6 +26,9 @@
     <button type="button" id="replay" class="ghost">replay</button>
     <a href="/" class="ghost" id="make-own">make your own</a>
   </div>
+  <div class="stage-tools">
+    <button type="button" id="spin" class="ghost" aria-pressed="false">turn slowly</button>
+  </div>
   <p class="sr-only" id="note-text" aria-live="polite"></p>
 </main>
 
@@ -33,10 +36,14 @@
   <header class="brand">
     <h1>glyphbloom</h1>
     <p>a bouquet made of letters. write a note, send the link, it blooms when they open it.</p>
+    <nav class="modes" aria-label="what to make">
+      <a href="/" aria-current="page">bouquet</a>
+      <a href="/garden">garden</a>
+    </nav>
   </header>
 
   <section>
-    <h2>note</h2>
+    <h2>write</h2>
     <label class="field"><span>for</span><input id="to" maxlength="40" autocomplete="off" placeholder="their name"></label>
     <label class="field"><span>note</span><textarea id="msg" maxlength="180" rows="3" placeholder="a few words"></textarea></label>
     <label class="field"><span>from</span><input id="from" maxlength="40" autocomplete="off" placeholder="you"></label>
@@ -44,12 +51,16 @@
 
   <section>
     <h2>flowers</h2>
-    <p class="count" id="stems" aria-live="polite"></p>
-    <div id="kinds" class="kinds"></div>
-    <div class="pair">
-      <button type="button" id="shuffle" class="ghost">rearrange</button>
-      <button type="button" id="restart" class="ghost" title="clear this bouquet and begin a new one">start over</button>
+    <div class="summary">
+      <p class="count" id="stems" aria-live="polite"></p>
+      <button type="button" id="shuffle" class="ghost small">rearrange</button>
     </div>
+    <p class="mix" id="mix"></p>
+    <details class="more" id="edit-flowers">
+      <summary>edit flowers</summary>
+      <div id="kinds" class="kinds"></div>
+      <button type="button" id="restart" class="textlink" title="clear this bouquet and begin a new one">start over</button>
+    </details>
   </section>
 
   <section>
@@ -59,26 +70,28 @@
     <div class="chips" id="glyphs" role="radiogroup" aria-label="characters"></div>
     <div class="chips" id="style" role="radiogroup" aria-label="letter style"></div>
     <label class="field range"><span>density</span><input type="range" id="density" min="7" max="18" step="1"></label>
-    <label class="check"><input type="checkbox" id="spin"> <span>turn slowly</span></label>
   </section>
 
   <section class="share">
-    <h2>send</h2>
+    <h2 class="sr-only">send</h2>
     <button type="button" id="copy" class="primary">copy gift link</button>
-    <a id="preview" class="ghost" target="_blank" rel="noopener">open as they will see it</a>
     <div class="row">
-      <button type="button" id="gif" class="ghost">save gif</button>
-      <button type="button" id="video" class="ghost">save video</button>
+      <a id="preview" class="ghost" target="_blank" rel="noopener">open as they will see it</a>
     </div>
+    <details class="more saveas">
+      <summary>save as</summary>
+      <div class="row three">
+        <button type="button" id="gif" class="ghost">gif</button>
+        <button type="button" id="video" class="ghost">video</button>
+        <button type="button" id="story" class="ghost">story 9:16</button>
+      </div>
+    </details>
     <div class="progress" hidden><div></div></div>
     <p class="status" id="status" role="status"></p>
   </section>
 
-  <a class="ghost switch" href="/garden">or type a garden →</a>
-
   <footer>
-    <span><a href="https://github.com/Bissbert/glyphbloom">source</a> · by <a href="https://github.com/Bissbert" rel="author">Bissbert</a></span>
-    <small class="credit">font: <a href="https://departuremono.com/">Departure Mono</a> by Helena Zhang · <a href="/fonts/DepartureMono-OFL.txt">OFL</a></small>
+    <a href="https://github.com/Bissbert/glyphbloom">source</a> · by <a href="https://github.com/Bissbert" rel="author">Bissbert</a> · font <a href="https://departuremono.com/">Departure Mono</a> by Helena Zhang, <a href="/fonts/DepartureMono-OFL.txt">OFL</a>
   </footer>
 </aside>
 </body>
